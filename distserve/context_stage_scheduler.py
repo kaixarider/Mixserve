@@ -8,7 +8,7 @@ from distserve.request import Request, BatchedRequests, MigratingRequest
 from distserve.block_manager import BlockManager
 
 logger = init_logger(__name__)
-
+#all functions for chunked prefill contains "chunk" in the function name
 
 class ContextStageScheduler(ABC):
     """
@@ -58,6 +58,9 @@ class ContextStageScheduler(ABC):
         Print the status of the scheduler.
         """
         raise NotImplementedError()
+    @abstractmethod
+    def schedule_chunked_prefill(self)->BatchedRequests:
+        raise NotImplementedError()
     
     def on_finish_requests(self, batch: BatchedRequests) -> None:
         """
@@ -93,9 +96,11 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
         assert (
             sched_config.policy == "fcfs"
         ), f"can not initialize a FCFS scheduler with policy {sched_config.policy}"
-        self.sched_config = sched_config
+        self.sched_config:ContextStageSchedConfig = sched_config
         # If the current batch is full, the requests will be put into the waiting queue.
-        self.waiting_queue = []
+        self.waiting_queue:List[Request] = []
+        # If requests can still be decoded locally,the requests will be put into the running
+        self.running_queue:List[Request]=[]
         self.parallel_config: List[Request] = copy.deepcopy(parallel_config)
         self.block_manager = block_manager
         # Requests that finished the context stage but are not accepted by the decoding stage.
@@ -123,7 +128,82 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
     def _get_block_needed(self, length: int):
         block_size = self.block_manager.cache_config.block_size
         return (length + block_size - 1) // block_size
-            
+    '''adapt from vllm,find out the logic and '''
+    
+    def schedule_chunked_prefill(self)->BatchedRequests:
+        next_batch=BatchedRequests()
+        def _check_add_decode(req:Request)->bool:
+            assert len(req.generated_token_ids)!=0,'only schedule decode requests!'
+            return (#Limit 1.batch size
+                len(next_batch)<self.sched_config.max_batch_size 
+                    ) and (#Limit 2.tokens per batch
+                next_batch.get_num_current_input_tokens()<self.sched_config.chunk_size
+            )and(#Limit 3. blocks needed
+                  sum([
+                    self._get_block_needed(len(req.prompt_token_ids)+req.get_output_len())
+                    for req in next_batch.requests + [req]
+                ]) +
+                sum([
+                    self._get_block_needed(len(req.prompt_token_ids)+req.get_output_len())
+                    for req in self.unaccepted_queue
+                ]) +
+                self.num_on_fly_request_block 
+                <= self.block_manager.max_num_gpu_blocks
+            )
+        def _check_add_prefill(req:Request)->bool:
+            assert len(req.generated_token_ids)==0,'only schedule prefill requests!'
+            return (#Limit 1.batch size
+                len(next_batch)<self.sched_config.max_batch_size 
+                    ) and (#Limit 2.tokens per batch
+                (
+                    #Situation 1.all remained prompt tokens can be added to the batch
+                    (next_batch.get_num_current_input_tokens()+req.get_uncomputed_len()<=self.sched_config.chunk_size) 
+                    or 
+                    #Situation 2.some prompt tokens can be added to the batch
+                    (
+                    next_batch.get_num_current_input_tokens()<self.sched_config.chunk_size and
+                    next_batch.get_num_current_input_tokens()+req.get_uncomputed_len()>self.sched_config.chunk_size
+                    )
+                )
+            )and(#Limit 3. blocks needed
+                  sum([
+                    self._get_block_needed(len(req.prompt_token_ids))
+                    for req in next_batch.requests + [req]
+                ]) +
+                sum([
+                    self._get_block_needed(len(req.prompt_token_ids))
+                    for req in self.unaccepted_queue
+                ]) +
+                self.num_on_fly_request_block 
+                <= self.block_manager.max_num_gpu_blocks
+            )
+        '''scheduler decoding requests first'''
+        for i,request in enumerate(self.running_queue):
+            if _check_add_decode(request) and request.get_output_len()<request.local_token:
+                next_batch.add_request(request)
+                del self.running_queue[i]
+        while len(self.waiting_queue) > 0:
+            request = (copy.deepcopy(self.waiting_queue[0]))
+            if _check_add_prefill(request):
+                if (next_batch.get_num_current_input_tokens()+request.get_uncomputed_len()<=self.sched_config.chunk_size):
+                    request.set_to_be_prefilled_tokens(request.get_uncomputed_len())
+                    next_batch.add_request(request)
+                    self.waiting_queue.pop(0)
+                if (next_batch.get_num_current_input_tokens()<self.sched_config.chunk_size and
+                    next_batch.get_num_current_input_tokens()+request.get_uncomputed_len()>self.sched_config.chunk_size):
+                    num_computed_tokens=self.sched_config.chunk_size-next_batch.get_num_current_input_tokens()
+                    self.waiting_queue[0].add_computed_tokens(num_computed_tokens)
+                    request.set_to_be_prefilled_tokens(num_computed_tokens)
+                    break
+            else:
+                break
+        
+        self.num_on_fly_request_block += sum([
+            self._get_block_needed(req.get_input_len()+len(req.generated_token_ids))
+            for req in next_batch.requests
+        ])
+        return next_batch
+    
     def get_next_batch_and_pop(self) -> BatchedRequests:
         """
         Get the next batch for the context stage in a FCFS-like manner, and pop them

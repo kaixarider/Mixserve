@@ -6,7 +6,7 @@ from distserve.utils import Counter
 from distserve.config import (
     ParallelConfig
 )
-
+#all functions for chunked prefill contains "chunk" in the function
 class SamplingParams:
     """Sampling parameters for text generation.
 
@@ -195,13 +195,19 @@ class Request:
         self.last_step_time = 0.0
 
         self.priority = priority
-
+        #chunked request
+        self.computed_tokens=0 #record the number of prefilled tokens.works when chunked prefill is enabled
+        self.prefill_token_this_iteration=0#record the number of tokens to be prefilled this iteration
+        # mix_function
+        self.local_token=0
     def get_priority(self) -> int:
         return self.priority
     
     def set_priority(self, priority: int) -> None:
         self.priority = priority
-
+    def set_local_token(self,local_token:int)->None:
+        self.local_token=local_token
+    
     def _check_finish_condition(self):
         if self.get_output_len() >= self.sampling_params.max_tokens:
             self.is_finished = True
@@ -227,7 +233,8 @@ class Request:
 
     def get_input_len(self) -> int:
         return len(self.prompt_token_ids)
-
+    def get_uncomputed_len(self)->int:
+        return len(self.get_input_tokens_ids())-self.computed_tokens
     def get_output_len(self) -> int:
         assert len(self.generated_tokens) == len(self.generated_token_ids)
         return len(self.generated_token_ids)
@@ -245,7 +252,12 @@ class Request:
         else:
             # this is generally not true, if speculative decoding is used
             return [self.generated_token_ids[-1]]
-
+    def get_input_tokens_ids_for_chunked_prefill(self)->List[int]:
+        if self.is_context_stage():
+            return self.prompt_token_ids[self.computed_tokens:self.computed_tokens+self.prefill_token_this_iteration]
+        else:
+            return [self.generated_token_ids[-1]]
+    
     def get_num_input_tokens(self) -> int:
         return len(self.get_input_tokens_ids())
 
@@ -263,7 +275,12 @@ class Request:
             if self.is_context_stage()
             else self.get_input_len() + self.get_output_len() - 1
         )
-
+    def get_first_new_token_index(self)->int:
+        return (
+            self.computed_tokens 
+            if self.is_context_stage()
+            else self.get_input_len() + self.get_output_len() - 1
+        )
     def get_process_time(self) -> float:
         return self.process_time
 
@@ -294,8 +311,20 @@ class Request:
     def __str__(self) -> str:
         return f"Request {self.request_id}: {self.prompt} {self.get_response()}"
 
-
+    def add_computed_tokens(self,new_computed_tokens:int)->None:
+        '''record the tokens that has been prefilled'''
+        self.computed_tokens+=new_computed_tokens
+        
+    def get_computed_tokens(self)->int:
+        return self.computed_tokens
+    
+    def set_to_be_prefilled_tokens(self,num_tokens:int)->None:
+        '''record the tokens that should be prefilled in this iteration'''
+        self.prefill_token_this_iteration=num_tokens
 class BatchedRequests:
+    '''
+    add function get_num_current_input_tokens for chunked prefill,it records input tokens currently adopted
+    '''
     def __init__(
         self,
         requests: Optional[List[Request]] = None,
@@ -365,11 +394,26 @@ class BatchedRequests:
 
     def get_num_input_tokens(self) -> int:
         return sum([request.get_num_input_tokens() for request in self.requests])
-
+    
+    def get_num_current_input_tokens(self)->int:
+        num_current_input_tokens=0
+        for req in self.requests:
+            if len(req.generated_token_ids)==0:
+                #requests being prefilled
+                num_current_input_tokens+=req.prefill_token_this_iteration
+            else:
+                #only one token should be added when decoding
+                num_current_input_tokens+=1
+        return num_current_input_tokens
+    
+    def get_num_output_tokens(self)->int:
+        return sum([request.get_output_len()] for request in self.requests)
     #### Getters for the GPT operator parameters ####
     def get_input_tokens_batched(self) -> List[List[int]]:
         return [request.get_input_tokens_ids() for request in self.requests]
-
+    
+    def get_input_tokens_batched_for_chunked_prefill(self)->List[List[int]]:
+        return [request.get_input_tokens_ids_for_chunked_prefill() for request in self.requests]
     def get_first_token_indexes(self) -> List[int]:
         return [request.get_first_new_token_index() for request in self.requests]
 

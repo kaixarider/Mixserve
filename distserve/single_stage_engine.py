@@ -295,7 +295,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
     
     def _free_request_resources(self, request_id: int):
         super()._free_request_resources(request_id)
-        
+
     async def _step(self):
         """
         Run one step of inference on the batch of requests chosen by the scheduler.
@@ -307,6 +307,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
         """
         # pick next batch from scheduler
         batched_requests = self.scheduler.get_next_batch_and_pop()
+        #batched_requests=self.scheduler.schedule_chunked_prefill()
         if len(batched_requests) == 0:
             # Two cases may cause len(batched_requests) == 0:
             # 1. No request in the waiting queue
@@ -401,7 +402,22 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                         self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded
                     else:
                         self._free_request_resources(request.request_id)
-    
+                
+                #for chunked prefill
+                for request in finished_batch.requests:
+                    if not request.is_finished and request.local_token==len(request.generated_token_ids):
+                        # Push the request into the bridge queue if it is not finished
+                        migrating_req = MigratingRequest(
+                            request,
+                            self.block_manager.get_block_table(request.request_id),
+                            self.parallel_config,
+                        )
+                        self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded
+                    elif not request.is_finished:
+                        self.scheduler.running_queue.append(request)
+                    else:
+                        self._free_request_resources(request.request_id)
+                
     def clear_migrated_blocks_callback(self, migrated_request: MigratingRequest):
         """
         Called when the decoding engine finishes migrating the blocks of the request.
