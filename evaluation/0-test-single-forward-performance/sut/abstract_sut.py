@@ -4,6 +4,12 @@ sut.py - Implement the abstract SystemUnderTest class
 import copy
 
 from abc import ABC, abstractmethod
+import sys
+from pathlib import Path
+
+# 获取父目录并添加到sys.path
+parent_dir = str(Path(__file__).resolve().parent.parent)
+sys.path.append(parent_dir)
 
 import torch
 from transformers import AutoTokenizer

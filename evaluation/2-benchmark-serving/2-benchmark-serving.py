@@ -13,9 +13,10 @@ import aiohttp
 import numpy as np
 from tqdm import tqdm
 
-from structs import TestRequest, Dataset, RequestResult
+from structs import TestRequest, Dataset, RequestResult,TraceRequest
 from backends import BACKEND_TO_PORTS
-
+from processtrace import TraceManager
+import datetime
 pbar: Optional[tqdm] = None
 
 def sample_requests(dataset_path: str, num_prompts: int) -> List[TestRequest]:
@@ -29,40 +30,50 @@ def sample_requests(dataset_path: str, num_prompts: int) -> List[TestRequest]:
         )
     return random.sample(dataset.reqs, num_prompts)
 
+def truncate_trace_requests(tracemanager:TraceManager,timespan:tuple[datetime.datetime,datetime.datetime],model_dir:str)->List[TraceRequest]:
+    '''Fully restore the part of input data of the trace'''
+    return tracemanager.generate_requests_as_trace(time_span=timespan,model_dir=model_dir)
 
 async def get_request(
-    input_requests: List[TestRequest],
+    input_requests: List[TestRequest]|List[TraceRequest],
     process_name: str = "possion",
     request_rate: float = 1.0,
     cv: float = 1.0,
+    is_trace:bool=False
 ) -> AsyncGenerator[TestRequest, None]:
-    interval_lens = len(input_requests)
-    input_requests = iter(input_requests)
+    if not is_trace:
+        interval_lens = len(input_requests)
+        input_requests = iter(input_requests)
 
-    if request_rate not in [float("inf"), 0.0]:
-        if process_name == "uniform":
-            intervals = [1.0 / request_rate for _ in range(interval_lens)]
-        elif process_name == "gamma":
-            shape = 1 / (cv * cv)
-            scale = cv * cv / request_rate
-            intervals = np.random.gamma(shape, scale, size=interval_lens)
-        elif process_name == "possion":
-            cv = 1
-            shape = 1 / (cv * cv)
-            scale = cv * cv / request_rate
-            intervals = np.random.gamma(shape, scale, size=interval_lens)
-        else:
-            raise ValueError(
-                f"Unsupported prosess name: {process_name}, we currently support uniform, gamma and possion."
-            )
-    for idx, request in enumerate(input_requests):
-        yield request
-        if request_rate == float("inf") or request_rate == 0.0:
-            continue
+        if request_rate not in [float("inf"), 0.0]:
+            if process_name == "uniform":
+                intervals = [1.0 / request_rate for _ in range(interval_lens)]
+            elif process_name == "gamma":
+                shape = 1 / (cv * cv)
+                scale = cv * cv / request_rate
+                intervals = np.random.gamma(shape, scale, size=interval_lens)
+            elif process_name == "possion":
+                cv = 1
+                shape = 1 / (cv * cv)
+                scale = cv * cv / request_rate
+                intervals = np.random.gamma(shape, scale, size=interval_lens)
+            else:
+                raise ValueError(
+                    f"Unsupported prosess name: {process_name}, we currently support uniform, gamma and possion."
+                )
+        for idx, request in enumerate(input_requests):
+            yield request
+            if request_rate == float("inf") or request_rate == 0.0:
+                continue
 
-        interval = intervals[idx]
-        # The next request will be sent after the interval.
-        await asyncio.sleep(interval)
+            interval = intervals[idx]
+            # The next request will be sent after the interval.
+            await asyncio.sleep(interval)
+    else:
+        for idx,request in enumerate(input_requests):
+            yield request
+            interval=request.interval
+            await asyncio.sleep(interval)
 
 
 async def send_request(

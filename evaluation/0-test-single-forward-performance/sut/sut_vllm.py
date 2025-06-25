@@ -1,7 +1,8 @@
 import torch
 import vllm
 import ray
-
+import os
+os.environ["VLLM_USE_V1"] = "0"
 import sys
 sys.path.append("..")	# Add the parent directory to the system path so that we can import structs.py
 from structs import *
@@ -23,7 +24,6 @@ class VLLMSUT(SystemUnderTest):
             model = worker_param.model_dir,
             dtype = "float16",
             max_model_len = worker_param.max_seq_len,
-            worker_use_ray = True,
             pipeline_parallel_size = 1,
             tensor_parallel_size = worker_param.tp_world_size,
             max_num_seqs = worker_param.max_req_num,
@@ -39,7 +39,7 @@ class VLLMSUT(SystemUnderTest):
     ) -> tuple[torch.Tensor, torch.Tensor, list[str], float, list[float]]:
         input_ids = get_input_ids(self.worker_param.model_dir, input_param.input_len*input_param.batch_size)
         prompt_token_ids = input_ids.view(input_param.batch_size, input_param.input_len).tolist()
-        sampling_params = vllm.sampling_params.SamplingParams(
+        sampling_params = vllm.SamplingParams(
             ignore_eos = True,
             max_tokens = input_param.output_len,
         )

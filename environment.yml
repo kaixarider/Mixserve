@@ -1,4 +1,4 @@
-name: distserve
+name: mixserve
 channels:
   - pytorch
   - nvidia
@@ -163,4 +163,3 @@ dependencies:
       - virtualenv==20.25.3
       - wrapt==1.16.0
       - yarl==1.9.4
-prefix: /home/wsy/miniconda3/envs/distserve

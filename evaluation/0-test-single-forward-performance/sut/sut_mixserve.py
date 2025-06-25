@@ -3,28 +3,15 @@ import torch
 import ray
 from transformers import AutoTokenizer
 
-from distserve.config import ModelConfig, CacheConfig, ParallelConfig
-from distserve.models import get_model_op
-from distserve.utils import get_gpu_memory, set_random_seed, GB, MB
-from distserve.downloader import download_and_convert_weights
+from mixserve.config import ModelConfig, CacheConfig, ParallelConfig
+from mixserve.models import get_model_op
+from mixserve.utils import get_gpu_memory, set_random_seed, GB, MB
+from mixserve.downloader import download_and_convert_weights
 
-import copy
-
-stem_token_ids = None
-def get_input_ids(model_dir: str, num_tokens: int) -> torch.Tensor:
-    """
-    Generate input ids for testing
-    """
-    global stem_token_ids
-    if stem_token_ids is None:
-        text = " ".join([str(i) for i in range(1, 1000)])
-        tokenizer = AutoTokenizer.from_pretrained(model_dir)
-        stem_token_ids = tokenizer(text).input_ids
-    input_ids_list = copy.deepcopy(stem_token_ids)
-    while len(input_ids_list) < num_tokens:
-        input_ids_list += input_ids_list
-    input_ids = torch.tensor(input_ids_list[:num_tokens], dtype=torch.int32, device="cpu")
-    return input_ids
+import sys
+sys.path.append("..")	# Add the parent directory to the system path so that we can import structs.py
+from structs import *
+from .abstract_sut import SystemUnderTest, get_input_ids
 
 BLOCK_SIZE = 16
 
@@ -98,15 +85,19 @@ class Worker:
         )
         return generated_token_ids
         
-class DistServeSUT:
+class mixserveSUT(SystemUnderTest):
     def __init__(
         self,
-        tp_world_size: int = 1
+        worker_param: WorkerParam,
+        input_params: list[InputParam]
     ):
+        self.worker_param = worker_param
+        
         self.model_config = ModelConfig(
-            model = "facebook/opt-6.7b",
-            tokenizer = "facebook/opt-6.7b",
+            model = worker_param.model_dir,
+            tokenizer = worker_param.model_dir,
             dtype = "fp16",
+            use_dummy_weights = worker_param.use_dummy_weights
         )
         self.cache_config = CacheConfig(
             block_size = BLOCK_SIZE,
@@ -114,16 +105,15 @@ class DistServeSUT:
             gpu_memory_utilization = 0.92
         )
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_config.tokenizer)
-        self.tp_world_size = tp_world_size
         
         print("Creating workers...")
         self.workers = []
         pp_nccl_comm_id = copy.deepcopy(torch.ops.nccl_ops.generate_nccl_id())
         tp_nccl_comm_id = copy.deepcopy(torch.ops.nccl_ops.generate_nccl_id())
-        for tp_id in range(self.tp_world_size):
+        for tp_id in range(self.worker_param.tp_world_size):
             parallel_config = ParallelConfig(
                 tensor_parallel_rank = tp_id,
-                tensor_parallel_size = self.tp_world_size,
+                tensor_parallel_size = self.worker_param.tp_world_size,
                 pipeline_parallel_rank = 0,
                 pipeline_parallel_size = 1
             )
@@ -135,44 +125,44 @@ class DistServeSUT:
                 tensor_parallel_id = tp_nccl_comm_id,
                 pipeline_parallel_id = pp_nccl_comm_id
             )
+            # worker = Worker(
+            #     worker_id = tp_id,
+            #     model_config = self.model_config,
+            #     cache_config = self.cache_config,
+            #     parallel_config = parallel_config,
+            #     tensor_parallel_id = tp_nccl_comm_id,
+            #     pipeline_parallel_id = pp_nccl_comm_id
+            # )
             self.workers.append(worker)
         
         print("Loading weights...")
         ray.get([worker.init_model.remote() for worker in self.workers])
+        # self.workers[0].init_model()
         
         print("Initializing kv cache...")
-        block_needed = 1024
+        block_needed = 0
+        for input_param in input_params:
+            cur_block_needed = input_param.batch_size * ((input_param.input_len+input_param.output_len-1+BLOCK_SIZE-1)//BLOCK_SIZE)
+            block_needed = max(block_needed, cur_block_needed)
         ray.get([worker.init_kvcache.remote(block_needed) for worker in self.workers])
+        # self.workers[0].init_kvcache(block_needed)
 
     def inference(
         self,
-        prompt_lens_list: list[int],
-        output_len: int
+        input_param: InputParam
     ) -> tuple[torch.Tensor, torch.Tensor, list[str], float, list[float]]:
-        batch_size = len(prompt_lens_list)
+        input_ids = get_input_ids(self.worker_param.model_dir, input_param.input_len*input_param.batch_size)
+        prompt_token_ids = input_ids.view(input_param.batch_size, input_param.input_len).tolist()
         
-        input_ids = get_input_ids(self.model_config.model, sum(prompt_lens_list)).tolist()
-        prompt_token_ids = []
-        for (i, prompt_len) in enumerate(prompt_lens_list):
-            prompt_token_ids.append(input_ids[:prompt_len])
-            input_ids = input_ids[prompt_len:]
-        
-        max_block_needed_for_one_req = max([
-            (prompt_len+output_len-1+BLOCK_SIZE-1)//BLOCK_SIZE
-            for prompt_len in prompt_lens_list
-        ])
-        block_table = []
-        next_block_idx = 0
-        for prompt_len in prompt_lens_list:
-            block_needed = (prompt_len+output_len-1+BLOCK_SIZE-1)//BLOCK_SIZE
-            block_table.append(
-                list(range(next_block_idx, next_block_idx+block_needed)) + [-1000]*(max_block_needed_for_one_req-block_needed)
-            )
-            next_block_idx += block_needed
+        block_needed_for_one_req = (input_param.input_len+input_param.output_len-1+BLOCK_SIZE-1)//BLOCK_SIZE
+        block_table = [
+            list(range(block_needed_for_one_req*i, block_needed_for_one_req*(i+1)))
+            for i in range(input_param.batch_size)
+        ]
         
         predict_ids = [
             []
-            for _ in range(batch_size)
+            for _ in range(input_param.batch_size)
         ]
         
         # Prefill phase
@@ -180,19 +170,24 @@ class DistServeSUT:
         last_turn_output_ids = ray.get([
             worker.step.remote(
                 prompt_token_ids,
-                [0 for _ in range(batch_size)],
+                [0 for _ in range(input_param.batch_size)],
                 block_table
             )
             for worker in self.workers
         ])[0]
+        # last_turn_output_ids = self.workers[0].step(
+        #     prompt_token_ids,
+        #     [0 for _ in range(input_param.batch_size)],
+        #     block_table
+        # )
         prefill_end_time = time.perf_counter()
         prefill_time_usage = (prefill_end_time - prefill_start_time)*1000
-        for i in range(batch_size):
+        for i in range(input_param.batch_size):
             predict_ids[i].append(last_turn_output_ids[i])
         
         # Decoding phase
         decoding_time_usages = []
-        for step in range(output_len-1):
+        for step in range(input_param.output_len-1):
             decoding_start_time = time.perf_counter()
             last_turn_output_ids = ray.get([
                 worker.step.remote(
@@ -200,14 +195,22 @@ class DistServeSUT:
                         [x]
                         for x in last_turn_output_ids
                     ],
-                    [prompt_len+step for prompt_len in prompt_lens_list],
+                    [input_param.input_len+step for _ in range(input_param.batch_size)],
                     block_table
                 )
                 for worker in self.workers
             ])[0]
+            # last_turn_output_ids = self.workers[0].step(
+            #     [
+            #         [x]
+            #         for x in last_turn_output_ids
+            #     ],
+            #     [input_param.input_len+step for _ in range(input_param.batch_size)],
+            #     block_table
+            # )
             decoding_end_time = time.perf_counter()
             decoding_time_usages.append((decoding_end_time - decoding_start_time)*1000)
-            for i in range(batch_size):
+            for i in range(input_param.batch_size):
                 predict_ids[i].append(last_turn_output_ids[i])
         
         predict_texts = [
@@ -217,10 +220,4 @@ class DistServeSUT:
         
         return input_ids, predict_ids, predict_texts, prefill_time_usage, decoding_time_usages
     
-if __name__ == "__main__":
-    sut = DistServeSUT()
-    prompt_lens = [304,554,561,615, 1472, 1761, 1840]
-    input_ids, predict_ids, predict_texts, prefill_time_usage, decoding_time_usages = sut.inference(prompt_lens, 16)
-    print(predict_texts)
-    print(prefill_time_usage)
-    print(decoding_time_usages)
+    

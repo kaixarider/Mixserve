@@ -1,6 +1,6 @@
 import argparse
-from distserve import OfflineLLM, SamplingParams
-from distserve.config import (
+from mixserve import OfflineLLM, SamplingParams
+from mixserve.config import (
     ModelConfig,
     DisaggParallelConfig,
     ParallelConfig,

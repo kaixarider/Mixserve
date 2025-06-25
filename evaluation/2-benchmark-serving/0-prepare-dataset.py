@@ -9,7 +9,7 @@ import pandas as pd
 import numpy as np
 from transformers import PreTrainedTokenizerBase, AutoTokenizer
 
-from structs import TestRequest, Dataset
+from .structs import TestRequest, Dataset
 
 def read_dataset(
     dataset_path: str,
@@ -57,88 +57,6 @@ def read_dataset(
         
         # return Dataset(f"sharegpt-mt-{args.sharegpt_min_turns}-mipt-{args.sharegpt_min_prompt_turns}-mxpt-{args.sharegpt_max_prompt_turns}", result)
         return Dataset(f"sharegpt", result)
-    
-    elif name.lower() == "alpaca":
-        with open(dataset_path, "r") as f:
-            dataset = json.load(f)
-
-        # extract the input and output
-        dataset = [
-            (data["instruction"] + data["input"], data["output"]) for data in dataset
-        ]
-
-        prompts = [prompt for prompt, _ in dataset]
-        prompt_token_ids = tokenizer(prompts).input_ids
-        completions = [completion for _, completion in dataset]
-        completion_token_ids = tokenizer(completions).input_ids
-        tokenized_dataset = []
-        for i in range(len(dataset)):
-            output_len = len(completion_token_ids[i])
-            tokenized_dataset.append((prompts[i], prompt_token_ids[i], output_len))
-
-        # Filter out too long sequences.
-        filtered_dataset: List[TestRequest] = []
-        for prompt, prompt_token_ids, output_len in tokenized_dataset:
-            prompt_len = len(prompt_token_ids)
-            if prompt_len < 4 and output_len < 4:
-                # Prune too short sequences.
-                continue
-            if prompt_len > 1024 or prompt_len + output_len > 2048:
-                # Prune too long sequences.
-                continue
-            filtered_dataset.append(TestRequest(prompt, prompt_len, output_len))
-
-        return Dataset("alpaca", filtered_dataset)
-
-    elif name.lower() == "mmlu":
-        dataset = []
-        choices = ["A", "B", "C", "D"]
-        data_path = dataset_path
-        subjects = sorted(
-            [
-                f.split("_test.csv")[0]
-                for f in os.listdir(os.path.join(data_path, "test"))
-                if "_test.csv" in f
-            ]
-        )
-
-        for sub in subjects:
-            test_df = pd.read_csv(
-                os.path.join(data_path, "test", sub + "_test.csv"), header=None
-            )
-            for i in range(test_df.shape[0]):
-                prompt = test_df.iloc[i, 0]
-                k = test_df.shape[1] - 2
-                for j in range(k):
-                    prompt += "\n{}. {}".format(choices[j], test_df.iloc[i, j + 1])
-                prompt += "\nAnswer:"
-                output = test_df.iloc[i, k + 1]
-                dataset.append((prompt, output))
-
-        print("MMLU dataset size:", len(dataset))
-
-        prompts = [prompt for prompt, _ in dataset]
-        prompt_token_ids = tokenizer(prompts).input_ids
-        completions = [completion for _, completion in dataset]
-        completion_token_ids = tokenizer(completions).input_ids
-        tokenized_dataset = []
-        for i in range(len(dataset)):
-            output_len = len(completion_token_ids[i])
-            tokenized_dataset.append((prompts[i], prompt_token_ids[i], output_len))
-
-        # Filter out too long sequences.
-        filtered_dataset: List[TestRequest] = []
-        for prompt, prompt_token_ids, output_len in tokenized_dataset:
-            prompt_len = len(prompt_token_ids)
-            if prompt_len < 4 and output_len < 4:
-                # Prune too short sequences.
-                continue
-            if prompt_len > 1024 or prompt_len + output_len > 2048:
-                # Prune too long sequences.
-                continue
-            filtered_dataset.append(TestRequest(prompt, prompt_len, output_len))
-
-        return Dataset("mmlu", filtered_dataset)
 
     elif name.lower() == "longbench":
         # find all .jsonl files under the dataset_path
@@ -173,31 +91,33 @@ def read_dataset(
         # return Dataset(f"longbench-mipl-{args.longbench_min_prompt_len}-mxpl-{args.longbench_max_prompt_len}", filtered_dataset)
         return Dataset(f"longbench", filtered_dataset)
     
-    elif name.lower() == "humaneval":
+    elif name.lower() == "math-500":
+        files = []
+        for root, dirs, filenames in os.walk(dataset_path):
+            for filename in filenames:
+                if filename.endswith(".jsonl"):
+                    files.append(os.path.join(root, filename))
         filtered_dataset = []
-        with open(dataset_path, "r") as f:
-            for line in f.readlines():
-                if line.strip() == "": continue
-                data = json.loads(line)
-                
-                context = data["prompt"]
-                context_token_ids = tokenizer(context).input_ids
-                answer = data["canonical_solution"]
-                answer_token_ids = tokenizer(answer).input_ids
-                
-                if len(context_token_ids) + len(answer_token_ids) >= 2048:
-                    continue
-                
-                filtered_dataset.append(TestRequest(
-                    context,
-                    len(context_token_ids),
-                    len(answer_token_ids)
-                ))
-        
-        # Copy the dataset for 10 times since it's too small.
-        filtered_dataset = filtered_dataset * 10
-        
-        return Dataset("humaneval", filtered_dataset)
+        for file in tqdm.tqdm(files):
+            with open(file, "r") as f:
+                for line in f.readlines():
+                    if line.strip() == "": continue
+                    data = json.loads(line)
+                    
+                    context = data["problem"][:40000]    # truncate to the first 40000 chars to reduce tokenization time
+                    context_token_ids = tokenizer(context).input_ids
+                    answer_token_ids = tokenizer(data["solution"]+data["answer"]).input_ids
+                    context_len = len(context_token_ids)
+                    answer_len = len(answer_token_ids)
+                    
+                    context_len_allowed = min(2040 - answer_len, random.randint(args.math500_min_prompt_len, args.math500_max_prompt_len))
+                    context_token_ids = context_token_ids[:context_len_allowed]
+                    
+                    filtered_dataset.append(TestRequest(
+                        tokenizer.decode(context_token_ids),
+                        len(context_token_ids),
+                        answer_len
+                    ))
     
     else:
         raise ValueError(f"Unsupported dataset name: {name}")
@@ -217,6 +137,9 @@ if __name__ == "__main__":
     
     parser.add_argument("--longbench-min-prompt-len", type=int, default=1900)
     parser.add_argument("--longbench-max-prompt-len", type=int, default=2048)
+    
+    parser.add_argument("--math500-min-prompt-len", type=int, default=1900)
+    parser.add_argument("--math500-max-prompt-len", type=int, default=2048)
     
     args = parser.parse_args()
     

@@ -1,5 +1,6 @@
 """
-Benchmark DistServe on a batch of requests, which have identical input&output length
+Benchmark DistServe on a batch of requests, which have identical input&output length,
+execute different frames in different environment
 """
 import sys, os, math
 import random
@@ -13,8 +14,9 @@ from run_test_params import run_test_params
 example_testing_params = [
     TestParamGroup(
         worker_param = WorkerParam(
-            model_dir = "facebook/opt-13b",
-            tp_world_size = 1,
+            model_dir="/home/wsy/workspace/llm/model/Llama-2-7b-hf",
+            model_name="/home/wsy/workspace/llm/model/Llama-2-7b-hf".rsplit('/', 1)[-1].replace('-', '_') ,
+            tp_world_size = 2,
             max_req_num = 1024,
             max_seq_len = 2048,
             use_dummy_weights = True
@@ -34,6 +36,7 @@ def get_profiling_params() -> list[TestParamGroup]:
         TestParamGroup(
             worker_param = WorkerParam(
                 model_dir = model,
+                model_name=model.rsplit('/', 1)[-1].replace('-', '_'),
                 tp_world_size = tp_world_size,
                 max_req_num = 256,
                 max_seq_len = 2048,
@@ -54,27 +57,42 @@ def get_profiling_params() -> list[TestParamGroup]:
             ]
         )
         for (model, tp_world_size, num_tokens_limit) in [
-            ("facebook/opt-13b", 1, 49152),
-            ("facebook/opt-13b", 2, 98304),
-            ("facebook/opt-13b", 4, 250000),
-            ("facebook/opt-66b", 2, 8192),
-            ("facebook/opt-66b", 3, 36864),
-            ("facebook/opt-66b", 4, 65000),
-            ("intlsy/opt-175b-hyperparam", 8, 40000)
+            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 1, 49152),
+            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 2, 98304),
+            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 4, 250000),
+            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 2, 8192),
+            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 3, 36864),
+            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 4, 65000),
+            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 8, 40000)
         ]
     ]
-def run_distserve(test_params: list[TestParamGroup], **kwargs):
+def get_testing_models(testparams:TestParamGroup|list[TestParamGroup])->list[str]:
+    if isinstance(testparams,TestParamGroup):
+        return [testparams.worker_param.model_name]
+    else:
+        return [testparam.worker_param.model_name for testparam in testparams]
+    
+def run_distserve(test_params: list[TestParamGroup],testing_models:list[str], **kwargs):
     import ray
-    from sut.sut_distserve import DistServeSUT
+    from sut.sut_distserve import distserveSUT
     ray.init(ignore_reinit_error=True)
-    run_test_params(DistServeSUT, "db-identical-req.sqlite", test_params, **kwargs)
+    run_test_params(distserveSUT,'db-identical-req-distserve.sqlite',testing_models,test_params,**kwargs)
 
-def run_vllm(test_params: list[TestParamGroup], **kwargs):
+def run_vllm(test_params: list[TestParamGroup],testing_models, **kwargs):
     import ray
     from sut.sut_vllm import VLLMSUT
     ray.init(ignore_reinit_error=True)
-    run_test_params(VLLMSUT, "db-identical-req-vllm.sqlite", test_params, **kwargs)
+    run_test_params(VLLMSUT, "db-identical-req-vllm.sqlite",  testing_models,test_params,**kwargs)
 
+def run_mixserve(test_params: list[TestParamGroup],testing_models:list[str], **kwargs):
+    import ray
+    from sut.sut_mixserve import mixserveSUT
+    ray.init(ignore_reinit_error=True)
+    run_test_params(mixserveSUT,'db-identical-req-mixserve.sqlite',testing_models,test_params,**kwargs)
+
+def run_sglang(test_params: list[TestParamGroup],testing_models, **kwargs):
+    from sut.sut_sglang import sglangSUT
+    run_test_params(sglangSUT, "db-identical-req-sglang.sqlite",  testing_models,test_params,**kwargs)
 
 if __name__ == "__main__":
     torch.multiprocessing.set_start_method('spawn', force=True)
@@ -85,12 +103,14 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         print(f"Usage: {sys.argv[0]} <test_group_name>")
         sys.exit(1)
-    
     test_group_candidates = {
-        "distserve-example": lambda : run_distserve(example_testing_params, warmup_rounds=1, measure_rounds=1, skip_duplicated=False, store_into_db=False),
-        "distserve-profiling": lambda : run_distserve(get_profiling_params(), warmup_rounds=2, measure_rounds=3),
-        "vllm-example": lambda : run_vllm(example_testing_params, warmup_rounds=1, measure_rounds=1, skip_duplicated=False, store_into_db=False),
-        "vllm-profiling": lambda : run_vllm(get_profiling_params(), warmup_rounds=2, measure_rounds=3),
+        "mixserve-example": lambda : run_mixserve(example_testing_params, get_testing_models(example_testing_params),warmup_rounds=2, measure_rounds=1, skip_duplicated=False, store_into_db=False),
+        "mixserve-profiling": lambda : run_mixserve(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
+        "vllm-example": lambda : run_vllm(example_testing_params, get_testing_models(example_testing_params),warmup_rounds=2, measure_rounds=1, skip_duplicated=False, store_into_db=False),
+        "vllm-profiling": lambda : run_vllm(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
+        "sglang-example": lambda : run_sglang(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
+        "sglang-profiling": lambda : run_sglang(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
+
     }
     select_test_group = sys.argv[1]
     if select_test_group not in test_group_candidates:

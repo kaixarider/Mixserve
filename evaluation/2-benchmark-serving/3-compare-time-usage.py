@@ -1,6 +1,6 @@
 import argparse
 
-from distserve.simulator.utils import ReqResult, Dataset, load_req_result_list
+from mixserve.simulator.utils import ReqResult, Dataset, load_req_result_list
 
 def compare(
     std_reqs: list[ReqResult],

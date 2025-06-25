@@ -13,7 +13,8 @@ class WorkerParam:
     """
     Worker parameters, defining how decoding is performed
     """
-    model_dir: str
+    model_name: str
+    model_dir:str
     tp_world_size: int
     max_req_num: int
     max_seq_len: int

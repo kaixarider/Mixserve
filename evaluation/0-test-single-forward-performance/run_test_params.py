@@ -1,12 +1,13 @@
 import numpy as np
 
 from structs import *
-from db import RecordManager
+from db import Recorder
 from sut.abstract_sut import SystemUnderTest
 
 def run_test_params(
     sut_class: type[SystemUnderTest],
     db_path: str,
+    testing_models:list[str],
     testing_params: list[TestParamGroup],
     warmup_rounds: int = 1,
     measure_rounds: int = 3,
@@ -16,7 +17,7 @@ def run_test_params(
     """
     Create a SUT, run it on a series of TestParamGroups, and store the results into a database
     """
-    record_manager = RecordManager(db_path)
+    record_manager = Recorder(db_path,testing_models)
     total_num_params = sum([len(test_param_group.input_params) for test_param_group in testing_params])
     num_finished_params = 0
     print(f"Total number of params to run: {total_num_params}")
@@ -71,7 +72,7 @@ def run_test_params(
             # print(f"Prefill time usages: {prefill_time_usages}")
             # print(f"Decoding time usages: {decoding_time_usages}")
             if store_into_db:
-                record_manager.update_or_insert_record(
+                record_manager.insert_record(
                     worker_param,
                     input_param,
                     avg_prefill_time_usage,

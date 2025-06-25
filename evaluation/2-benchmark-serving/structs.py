@@ -1,7 +1,7 @@
 import dataclasses
 from typing import List
 import marshal
-
+import torch
 @dataclasses.dataclass
 class TestRequest:
     """
@@ -11,7 +11,12 @@ class TestRequest:
     prompt: str
     prompt_len: int
     output_len: int
-    
+@dataclasses.dataclass
+class TraceRequest:
+    prompt_id:List[int]
+    prompt_len:int
+    output_len:int
+    interval:float
 @dataclasses.dataclass
 class Dataset:
     """
@@ -40,7 +45,7 @@ import numpy as np
 from typing import List
 import json
 
-from distserve.lifetime import LifetimeEvent, LifetimeEventType, json_decode_lifetime_events
+from mixserve.lifetime import LifetimeEvent, LifetimeEventType, json_decode_lifetime_events
 
 class RequestResult:
     """

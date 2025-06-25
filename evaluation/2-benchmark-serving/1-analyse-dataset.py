@@ -4,7 +4,7 @@ import argparse
 import numpy as np
 import histoprint
 
-from distserve.simulator.utils import Dataset
+from .structs import Dataset
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

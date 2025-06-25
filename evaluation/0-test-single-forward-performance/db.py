@@ -1,24 +1,25 @@
-import sqlite3
-
+import sqlite3 
 from structs import *
-
-class RecordManager:
-    """
-    To speed up our experiment, we store previous experiment results in a database.
-    """
+from typing import List
+class Recorder:
     def __init__(
-        self,
-        filename
+            self,
+            db_file:str,
+            table_names:str|List[str]
     ):
-        self.con = sqlite3.connect(filename)
-        self.con.row_factory = sqlite3.Row
-        self.cur = self.con.cursor()
-        self._create_table()
+        self.conn=sqlite3.connect(db_file)
+        self.conn.row_factory = sqlite3.Row
+        self.cur = self.conn.cursor()
+        if isinstance(table_names,List):
+            for table_name in table_names:
+                self._create_table(table_name)
+        else:
+            self._create_table(table_names)
 
-    def _create_table(self):
+    def _create_table(self,table_name:str):
         self.cur.execute(
-            """
-            CREATE TABLE IF NOT EXISTS records (
+            f"""
+            CREATE TABLE IF NOT EXISTS {table_name} (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 tp_world_size INTEGER,
                 batch_size INTEGER,
@@ -27,18 +28,33 @@ class RecordManager:
                 avg_prefill_time_usage REAL,
                 avg_decoding_time_usage REAL,
                 prefill_time_stddev REAL,
-                decoding_time_stddev REAL,
-                tag VARCHAR
+                decoding_time_stddev REAL
+                
             )
             """
         )
-        self.con.commit()
-    
-    def _get_tag(
-        self,
-        worker_param: WorkerParam,
-    ) -> str:
-        return worker_param.model_dir
+        self.conn.commit()
+
+
+    def insert_record(
+            self,
+            worker_param:WorkerParam,
+            input_param:InputParam,
+             avg_prefill_time_usage:float,
+                avg_decoding_time_usage:float,
+                prefill_time_stddev:float,
+                decoding_time_stddev:float,
+    ):
+        table_name=worker_param.model_name
+        self.cur.execute(
+                f"""
+                INSERT INTO {table_name} (tp_world_size, batch_size, input_len, output_len, avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (worker_param.tp_world_size,
+                 input_param.batch_size, input_param.input_len, input_param.output_len,
+                 avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev)
+            )
+        self.conn.commit()
     
     def query_record(
         self,
@@ -48,61 +64,14 @@ class RecordManager:
         """
         Query the record from the database. If the record does not exist, return None
         """
-        tag = self._get_tag(worker_param)
+        model_name=worker_param.model_name
         self.cur.execute(
-            """
-            SELECT * FROM records
+            f"""
+            SELECT * FROM {model_name}
             WHERE tp_world_size = ? AND
-                batch_size = ? AND input_len = ? AND output_len = ? AND
-                tag = ?
+                batch_size = ? AND input_len = ? AND output_len = ?
             """,
             (worker_param.tp_world_size,
-             input_param.batch_size, input_param.input_len, input_param.output_len,
-             tag)
+             input_param.batch_size, input_param.input_len, input_param.output_len)
         )
         return self.cur.fetchone()
-    
-    def update_or_insert_record(
-        self,
-        worker_param: WorkerParam,
-        input_param: InputParam,
-        avg_prefill_time_usage: float,
-        avg_decoding_time_usage: float,
-        prefill_time_stddev: float,
-        decoding_time_stddev: float
-    ):
-        """
-        Update or insert a new record
-        """
-        tag = self._get_tag(worker_param)
-        if self.query_record(worker_param, input_param) != None:
-            self.cur.execute(
-                """
-                UPDATE records SET 
-                    avg_prefill_time_usage = ?,
-                    avg_decoding_time_usage = ?,
-                    prefill_time_stddev = ?,
-                    decoding_time_stddev = ?
-                    WHERE
-                        tp_world_size = ? AND
-                        batch_size = ? AND
-                        input_len = ? AND
-                        output_len = ? AND
-                        tag = ?
-                """,
-                (avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev,
-                 worker_param.tp_world_size,
-                input_param.batch_size, input_param.input_len, input_param.output_len,
-                tag)
-            )
-        else:
-            self.cur.execute(
-                """
-                INSERT INTO records (tp_world_size, batch_size, input_len, output_len, avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev, tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (worker_param.tp_world_size,
-                 input_param.batch_size, input_param.input_len, input_param.output_len,
-                 avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev,
-                 tag)
-            )
-        self.con.commit()
