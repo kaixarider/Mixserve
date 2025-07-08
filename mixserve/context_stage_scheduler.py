@@ -189,11 +189,10 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
                     request.set_to_be_prefilled_tokens(request.get_uncomputed_len())
                     next_batch.add_request(request)
                     self.waiting_queue.pop(0)
-                if (next_batch.get_num_current_input_tokens()<self.sched_config.chunk_size and
-                    next_batch.get_num_current_input_tokens()+request.get_uncomputed_len()>self.sched_config.chunk_size):
-                    num_computed_tokens=self.sched_config.chunk_size-next_batch.get_num_current_input_tokens()
-                    self.waiting_queue[0].add_computed_tokens(num_computed_tokens)
-                    request.set_to_be_prefilled_tokens(num_computed_tokens)
+                else:
+                    num_to_be_computed_tokens=self.sched_config.chunk_size-next_batch.get_num_current_input_tokens()
+                    self.waiting_queue[0].add_computed_tokens(num_to_be_computed_tokens)
+                    request.set_to_be_prefilled_tokens(num_to_be_computed_tokens)
                     break
             else:
                 break

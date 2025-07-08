@@ -321,6 +321,7 @@ class Request:
     def set_to_be_prefilled_tokens(self,num_tokens:int)->None:
         '''record the tokens that should be prefilled in this iteration'''
         self.prefill_token_this_iteration=num_tokens
+   
 class BatchedRequests:
     '''
     add function get_num_current_input_tokens for chunked prefill,it records input tokens currently adopted
@@ -388,7 +389,8 @@ class BatchedRequests:
     #### General Getters
     def get_request_ids(self) -> List[int]:
         return [request.request_id for request in self.requests]
-
+    def get_original_input_tokens(self)->List[int]:
+        return [request.get_num_input_tokens() for request in self.requests]
     def get_kvcache_slots(self) -> int:
         return sum([request.get_kvcache_slots() for request in self.requests])
 

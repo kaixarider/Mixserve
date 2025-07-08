@@ -10,36 +10,13 @@ import multiprocessing
 from backends import BACKEND_TO_PORTS
 
 MODEL_TO_PARALLEL_PARAMS = {
-    "facebook/opt-125m": {
-        "vllm": 1,
-        "deepspeed": 1,
-        "distserve": (1, 1, 1, 1)
-    },
-    "facebook/opt-1.3b": {
-        "vllm": 1,
-        "deepspeed": 1,
-        "distserve": (1, 1, 1, 1)
-    },
-    "facebook/opt-6.7b": {
-        "vllm": 1,
-        "deepspeed": 1,
-        "distserve": (1, 1, 1, 1)   # (context_tp, context_pp, decoding_tp, decoding_pp)
-    },
-    "facebook/opt-13b": {
-        "vllm": 1,
-        "deepspeed": 1,
-        "distserve": (2, 1, 1, 1)   # TODO adjust me
-    },
-    "facebook/opt-66b": {
-        "vllm": 4,
-        "deepspeed": 4,
-        "distserve": (4, 1, 2, 2)
-    },
-    "facebook/opt-175b": {
-        "vllm": 8,
-        "deepspeed": 8,
-        "distserve": (3, 3, 4, 3)
-    },
+    "/home/wsy/workspace/llm/model/Llama-2-7b-hf": {
+        "vllm": 2,
+        "sglang": 2,
+        "distserve": (1, 1, 1, 1),
+        "mixserve":(1,1,1,1),
+        "semi-pd":2
+    }
 }
 
 def api_server_starter_routine(
@@ -53,10 +30,9 @@ def api_server_starter_routine(
     if args.backend == "vllm":
         tp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["vllm"]
         script = f"""
-conda activate vllm;
 python -u -m vllm.entrypoints.api_server \\
     --host 0.0.0.0 --port {port} \\
-    --engine-use-ray --worker-use-ray --disable-log-requests \\
+    --disable-log-requests \\
     --model {args.model} --dtype half \\
     {"--load-format dummy" if use_dummy_weight else ""} \\
     -tp {tp_world_size} \\
@@ -66,28 +42,11 @@ python -u -m vllm.entrypoints.api_server \\
     --max-num-batched-tokens 16384 \\
     --max-num-seqs 1024 \\
         """
-
-    elif args.backend == "deepspeed":
-        tp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["deepspeed"]
-        if use_dummy_weight:
-            print("WARNING: DeepSpeed does not support dummy weights, will use real weights.")
-        script = f"""
-conda activate deepspeed-mii;
-set -u https_proxy; set -u http_proxy; set -u all_proxy;
-set -u HTTPS_PROXY; set -u HTTP_PROXY; set -u ALL_PROXY;
-python -m mii.entrypoints.api_server \\
-    --model {args.model} \\
-    --port {port} \\
-    --host 0.0.0.0 \\
-    --max-length 2048 \\
-    --tensor-parallel {tp_world_size}
-"""
     
 
     elif args.backend == "distserve":
         context_tp, context_pp, decoding_tp, decoding_pp = MODEL_TO_PARALLEL_PARAMS[args.model]["distserve"]
         script = f"""
-conda activate distserve;
 python -m distserve.api_server.distserve_api_server \\
     --host 0.0.0.0 \\
     --port {port} \\
@@ -113,9 +72,54 @@ python -m distserve.api_server.distserve_api_server \\
     --decoding-max-batch-size 1024 \\
     --decoding-max-tokens-per-batch 65536
 """
+    elif args.backend == "mixserve":
+            context_tp, context_pp, decoding_tp, decoding_pp = MODEL_TO_PARALLEL_PARAMS[args.model]["mixserve"]
+            script = f"""
+    python -m mixserve.api_server.mixserve_api_server \\
+        --host 0.0.0.0 \\
+        --port {port} \\
+        --model {args.model} \\
+        --tokenizer {args.model} \\
+        {"--use-dummy-weights" if use_dummy_weight else ""} \\
+        \\
+        --context-tensor-parallel-size {context_tp} \\
+        --context-pipeline-parallel-size {context_pp} \\
+        --decoding-tensor-parallel-size {decoding_tp} \\
+        --decoding-pipeline-parallel-size {decoding_pp} \\
+        \\
+        --block-size 16 \\
+        --max-num-blocks-per-req 128 \\
+        --gpu-memory-utilization 0.95 \\
+        --swap-space 16 \\
+        \\
+        --context-sched-policy fcfs \\
+        --context-max-batch-size 128 \\
+        --context-max-tokens-per-batch 8192 \\
+        \\
+        --decoding-sched-policy fcfs \\
+        --decoding-max-batch-size 1024 \\
+        --decoding-max-tokens-per-batch 65536
+    """
+    elif args.backend == "semi-pd":
+            tp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["semi-pd"]
+            script = f"""
+            python -m sglang.launch_server \
+        --model-path {args.model} \
+        --host 0.0.0.0 --port {port} --trust-remote-code  --disable-radix-cache \
+        --enable-semi-pd  --mem-fraction-static 0.85 --tp {tp_world_size}
+    """
+    elif args.backend =="sglang":
+        tp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["sglang"]
+        script = f"""
+            python -m sglang.launch_server \
+        --model-path {args.model} \
+        --host 0.0.0.0 --port {port} --trust-remote-code  --disable-radix-cache \
+        --mem-fraction-static 0.85 --tp {tp_world_size}
+        
+        """
     
     print(f"Starting server with command {script}")
-    subprocess.run(["fish", "-c", script])
+    subprocess.run(["bash", "-c", script])
 
 
 def metadata_server_process(port, args: argparse.Namespace):

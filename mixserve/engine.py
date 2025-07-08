@@ -88,7 +88,8 @@ class LLMEngine:
         disagg_parallel_config: DisaggParallelConfig,
         cache_config: CacheConfig,
         context_sched_config: ContextStageSchedConfig,
-        decoding_sched_config: DecodingStageSchedConfig
+        decoding_sched_config: DecodingStageSchedConfig,
+        profiling:bool=False
     ):
         self.model_config = model_config
         self.disagg_parallel_config = disagg_parallel_config
@@ -117,7 +118,8 @@ class LLMEngine:
             context_sched_config,
             placement_groups,
             self._on_new_step_output_callback,
-            self._on_new_lifetime_event_callback
+            self._on_new_lifetime_event_callback,
+            profiling=profiling
         )
         
         logger.info("Initializing decoding stage LLM engine")
@@ -130,7 +132,8 @@ class LLMEngine:
             placement_groups,
             self.context_engine.clear_migrated_blocks_callback,
             self._on_new_step_output_callback,
-            self._on_new_lifetime_event_callback
+            self._on_new_lifetime_event_callback,
+            profiling=profiling
         )
         
         # request_id -> list of StepOutput
@@ -260,7 +263,7 @@ class LLMEngine:
         prompt_token_ids: Optional[List[str]],
         sampling_params: SamplingParams,
         arrival_time: Optional[float] = None,
-        request_id: Optional[int] = None,
+        request_id: Optional[int] = None
     ) -> AsyncGenerator[StepOutput, None]:
         """
         generate - Generate outputs for one request

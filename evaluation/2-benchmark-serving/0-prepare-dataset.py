@@ -9,7 +9,7 @@ import pandas as pd
 import numpy as np
 from transformers import PreTrainedTokenizerBase, AutoTokenizer
 
-from .structs import TestRequest, Dataset
+from structs import TestRequest, Dataset
 
 def read_dataset(
     dataset_path: str,
@@ -61,6 +61,7 @@ def read_dataset(
     elif name.lower() == "longbench":
         # find all .jsonl files under the dataset_path
         files = []
+        print(dataset_path)
         for root, dirs, filenames in os.walk(dataset_path):
             for filename in filenames:
                 if filename.endswith(".jsonl"):
@@ -118,7 +119,7 @@ def read_dataset(
                         len(context_token_ids),
                         answer_len
                     ))
-    
+        return Dataset(f"math500", filtered_dataset)
     else:
         raise ValueError(f"Unsupported dataset name: {name}")
 

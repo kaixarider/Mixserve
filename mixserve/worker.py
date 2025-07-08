@@ -40,6 +40,7 @@ class ParaWorker:
         parallel_config: ParallelConfig = ParallelConfig(),
         tensor_parallel_id: List[int] = None,   # Although the type is list[int], it is actually a NCCL unique ID
         pipeline_parallel_id: List[int] = None, # Same as above
+        profiling:bool=False
     ) -> None:
         self.worker_id = worker_id
         self.stage = stage
@@ -50,7 +51,7 @@ class ParaWorker:
         self.tensor_parallel_id = tensor_parallel_id
         self.pipeline_parallel_id = pipeline_parallel_id
         self.gpu_id = ray.get_gpu_ids()[0]
-        
+        self.profiling=profiling
         self.device = torch.device(f"cuda:0")
         torch.cuda.set_device(self.device)
         
@@ -196,6 +197,7 @@ class ParaWorker:
         input_tokens_batched,
         first_token_indexes,
         block_table,
+        original_input_len:List[int]
     ) -> List[int]:
         """Run one step of inference on the batch of requests."""
 
@@ -219,6 +221,8 @@ class ParaWorker:
             self.k_cache,
             self.v_cache,
             block_table,
+            original_input_len,
+            profiling=self.profiling
         )
         self.execution_time += time.time() - start
         # print(f"Worker {self.stage}.#{self.worker_id} Step end")

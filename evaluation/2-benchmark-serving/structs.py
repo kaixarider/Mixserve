@@ -45,8 +45,6 @@ import numpy as np
 from typing import List
 import json
 
-from mixserve.lifetime import LifetimeEvent, LifetimeEventType, json_decode_lifetime_events
-
 class RequestResult:
     """
     A class for storing the results of a single request
@@ -58,19 +56,16 @@ class RequestResult:
         output_len: int,
         start_time: float,
         end_time: float,
-        token_timestamps: List[float],
-        lifetime_events: List[LifetimeEvent] = None
     ):
         self.prompt_len = prompt_len
         self.output_len = output_len
         self.start_time = start_time
         self.end_time = end_time
-        self.token_timestamps = token_timestamps
-        self.lifecycle_events = lifetime_events
+
         
         self.latency = end_time - start_time
-        self.ftl = token_timestamps[0] - start_time
-        self.tpot = 0 if output_len == 1 else (token_timestamps[-1] - token_timestamps[0]) / (output_len-1)
+
+
 
 def read_request_results(path: str) -> List[RequestResult]:
     with open(path, "r") as f:
@@ -79,9 +74,7 @@ def read_request_results(path: str) -> List[RequestResult]:
                 item["prompt_len"],
                 item["output_len"],
                 item["start_time"],
-                item["end_time"],
-                item["token_timestamps"],
-                json_decode_lifetime_events(item["lifecycle_events"]) if item.get("lifecycle_events", None) is not None else None
+                item["end_time"]
             )
             for item in json.load(f)
         ]

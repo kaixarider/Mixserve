@@ -8,17 +8,18 @@ import time
 from typing import AsyncGenerator, List, Optional
 import os
 import sys
-
+from fastapi import Depends, FastAPI, Request, UploadFile
 import aiohttp
 import numpy as np
 from tqdm import tqdm
-
+from typing import Dict
 from structs import TestRequest, Dataset, RequestResult,TraceRequest
 from backends import BACKEND_TO_PORTS
 from processtrace import TraceManager
 import datetime
 pbar: Optional[tqdm] = None
 
+os.environ['EXP_RESULT_ROOT']='/home/wsy/workspace/llm/result'
 def sample_requests(dataset_path: str, num_prompts: int) -> List[TestRequest]:
     """
     sample_requests: Sample the given number of requests from the dataset.
@@ -83,116 +84,72 @@ async def send_request(
     prompt_len: int,
     output_len: int,
     best_of: int,
-    use_beam_search: bool,
     verbose: bool
 ) -> RequestResult:
     global pbar
-    if backend == "deepspeed":
-        payload = {
+
+    headers = {"User-Agent": "Benchmark Client"}
+    if backend == "distserve" or backend == "vllm" or backend=="mixserve":
+        pload = {
             "prompt": prompt,
+            "n": 1,
+            "best_of": best_of,
+            "temperature": 0.8,
+            "top_p": 1.0,
             "max_tokens": output_len,
-            "min_new_tokens": output_len,
-            "max_new_tokens": output_len,
-            "stream": True,
-            "max_length": int((prompt_len + output_len)*1.2+10) # *1.2 to prevent tokenization error
+            "ignore_eos": True,
+            "stream": False,
         }
-        
-        request_start_time = time.perf_counter()
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3*3600)) as session:
-            token_timestamps = []
-            generated_text = ""
-            try:
-                async with session.post(url=api_url, json=payload) as response:
-                    if response.status == 200:
-                        async for data in response.content.iter_any():
-                            token_timestamps.append(time.perf_counter())
-                            try:
-                                generated_text += json.loads(data.decode("utf-8")[6:])["text"][0]
-                            except:
-                                generated_text += data.decode("utf-8")
-                        complete_time = time.perf_counter()
-                    else:
-                        print(response)
-                        print(response.status)
-                        print(response.reason)
-                        sys.exit(1)
-            except (aiohttp.ClientOSError, aiohttp.ServerDisconnectedError) as e:
-                print(e)
-                sys.exit(1)
-        request_end_time = time.perf_counter()
-        
-        if verbose:
-            print(f"Prompt: {prompt}, Output: {generated_text}")
-        
-        pbar.update(1)
-        return RequestResult(
-            prompt_len,
-            output_len,
-            request_start_time,
-            request_end_time,
-            token_timestamps=token_timestamps,
-            lifetime_events=None
-        )
+    elif backend=="sglang" or backend=='semi-pd':
+        pload = {
+            'text':prompt,
+            'sampling_params':{'ignore_eos':True,'max_new_tokens':output_len,'temperature':0.8,'top_p':1.0},  
+            'stream': False
+        }
     else:
-        headers = {"User-Agent": "Benchmark Client"}
-        if backend == "distserve" or backend == "vllm":
-            pload = {
-                "prompt": prompt,
-                "n": 1,
-                "best_of": best_of,
-                "use_beam_search": use_beam_search,
-                "temperature": 0.0 if use_beam_search else 1.0,
-                "top_p": 1.0,
-                "max_tokens": output_len,
-                "ignore_eos": True,
-                "stream": False,
-            }
-        else:
-            raise ValueError(f"Unknown backend: {backend}")
+        raise ValueError(f"Unknown backend: {backend}")
 
-        # The maximum length of the input is 2048, limited by the embedding
-        # table size.
-        assert prompt_len+output_len < 2048
-        
-        request_start_time = time.perf_counter()
-        request_output = None
+    # The maximum length of the input is 2048, limited by the embedding
+    # table size.
+    assert prompt_len+output_len < 2048
+    
+    request_start_time = time.perf_counter()
+    request_output = None
 
-        timeout = aiohttp.ClientTimeout(total=3 * 3600)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            while True:
-                async with session.post(api_url, headers=headers, json=pload) as response:
-                    chunks = []
-                    async for chunk, _ in response.content.iter_chunks():
-                        chunks.append(chunk)
-                output = b"".join(chunks).decode("utf-8")
-                try:
-                    output = json.loads(output)
-                except:
-                    print("Failed to parse the response:")
-                    print(output)
-                    continue
-                if verbose:
-                    print(f"Prompt: {prompt}\n\nOutput: {output['text']}")
+    timeout = aiohttp.ClientTimeout(total=3 * 3600)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        while True:
+            async with session.post(api_url, headers=headers, json=pload) as response:
+                chunks = []
+                async for chunk, _ in response.content.iter_chunks():
+                    chunks.append(chunk)
+            output = b"".join(chunks).decode("utf-8")
+            try:
+                output = json.loads(output)
+            except:
+                print("Failed to parse the response:")
+                print(output)
+                continue
+            if verbose:
+                print(f"Prompt: {prompt}\n\nOutput: {output['text']}")
 
-                # Re-send the request if it failed.
-                if "error" not in output:
-                    request_output = output
-                    break
-                else:
-                    print(f"Failed to process the request: {output['error']}")
-                    print(f"Resending the request: {pload}")
+            # Re-send the request if it failed.
+            if "error" not in output:
+                request_output = output
+                break
+            else:
+                print(f"Failed to process the request: {output['error']}")
+                print(f"Resending the request: {pload}")
 
-        request_end_time = time.perf_counter()
-        
-        pbar.update(1)        
-        return RequestResult(
-            prompt_len,
-            output_len,
-            request_start_time,
-            request_end_time,
-            token_timestamps=request_output["timestamps"],
-            lifetime_events=request_output.get("lifetime_events", None)
-        )
+    request_end_time = time.perf_counter()
+    
+    pbar.update(1)        
+    return RequestResult(
+        prompt_len,
+        output_len,
+        request_start_time,
+        request_end_time,
+    )
 
 
 async def benchmark(
@@ -200,7 +157,6 @@ async def benchmark(
     api_url: str,
     input_requests: List[TestRequest],
     best_of: int,
-    use_beam_search: bool,
     request_rate: float,
     request_cv: float = 1.0,
     process_name: str = "possion",
@@ -218,7 +174,6 @@ async def benchmark(
                 request.prompt_len,
                 request.output_len,
                 best_of,
-                use_beam_search,
                 verbose
             )
         )
@@ -228,6 +183,7 @@ async def benchmark(
 
 
 def main(args: argparse.Namespace):
+    
     print(args)
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -247,7 +203,6 @@ def main(args: argparse.Namespace):
             api_url,
             input_requests,
             args.best_of,
-            args.use_beam_search,
             args.request_rate,
             args.request_cv,
             args.process_name,
@@ -272,7 +227,7 @@ if __name__ == "__main__":
         description="Benchmark the online serving throughput."
     )
     parser.add_argument(
-        "--backend", type=str, default="distserve", choices=["distserve", "vllm", "deepspeed"]
+        "--backend", type=str, default="distserve", choices=["distserve", "vllm", "semi-pd","mixserve","sglang"]
     )
     parser.add_argument("--host", type=str, default="localhost")
     parser.add_argument("--port", type=int, default=None)
