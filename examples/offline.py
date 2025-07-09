@@ -58,7 +58,8 @@ llm = OfflineLLM(
         policy="fcfs",
         max_batch_size=4,
         max_tokens_per_batch=16384
-    )
+    ),
+    profiling=True
 )
 
 # Generate texts from the prompts. The output is a list of Request objects

@@ -2,7 +2,7 @@ import time, copy
 from typing import Callable, Optional, List, Dict, Tuple
 from abc import ABC, abstractmethod
 import asyncio
-from importlib.resources import files
+
 import ray
 from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
 from ray.util.placement_group import PlacementGroup
@@ -117,8 +117,6 @@ class SingleStageLLMEngine(ABC):
         We seperate this function from __init__ because we want to run it in an async way
         to enable parallel initialization between Engines.
         """
-        if self.profiling:
-            SingleStageLLMEngine.create_table()
         logger.info(f"Initializing {self.stage.name} workers")
         await self._init_workers()
         
@@ -142,73 +140,7 @@ class SingleStageLLMEngine(ABC):
 
         logger.info(f"Scheduler: {self.scheduler}")
         logger.info(f"Block manager: {self.block_manager}")
-    @staticmethod
-    def create_table():
-        package_root = files('Mixserve')
-        os.environ['Mixserve_database']=os.path.join(package_root,'benchdb/test.db')
-        conn = sqlite3.connect(os.path.join(package_root,'/'))
-        cursor = conn.cursor()
-        cursor.execute(f'''
-        CREATE TABLE IF NOT EXISTS sample_time(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        sample_time REAL,
-        batchsize,int
-        )
-        ''')
-    # 创建decode_attention表（如果不存在）
-        cursor.execute(f'''
-        CREATE TABLE IF NOT EXISTS decode_attention (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            decode_attention REAL,
-            batchsize INTEGER,
-            current_length INTEGER,
-            nput_length INTEGER
-        )
-        ''')
-        
-        # 创建decode_gemm表（如果不存在）
-        cursor.execute(f'''
-        CREATE TABLE IF NOT EXISTS decode_gemm (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            decode_gemm REAL,
-            batchsize INTEGER,
-            type TEXT
-        )
-        ''')
-        cursor.execute(f'''
-        CREATE TABLE IF NOT EXISTS decode_moe (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            decode_moe REAL,
-            batchsize INTEGER,
-        )
-        ''')
-        # 创建prefill_attention表（如果不存在）
-        cursor.execute(f'''
-        CREATE TABLE IF NOT EXISTS prefill_attention (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            prefill_attention REAL,
-            input_tokens INTEGER
-        )
-        ''')
-        
-        # 创建prefill_gemm表（如果不存在）
-        cursor.execute(f'''
-        CREATE TABLE IF NOT EXISTS prefill_gemm (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            prefill_gemm REAL,
-            input_tokens INTEGER,
-            type TEXT
-        )
-        ''')
-        
-        cursor.execute(f'''
-        CREATE TABLE IF NOT EXISTS prefill_moe(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            prefill_moe REAL,
-            input_tokens INTEGER
-        )
-        ''')
-        
+   
     async def _init_workers(self):
         """
         for each pipeline stage, create tensor_parallel_size workers
@@ -340,7 +272,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
         placement_groups: List[PlacementGroup],
         engine_on_new_step_output_callback: Callable[[int, StepOutput], None],
         engine_on_new_lifetime_event_callback: Callable[[int, LifetimeEvent, bool], None],
-        profilng:bool=False
+        profilng:bool
     ):
         super().__init__(
             Stage.CONTEXT,
@@ -408,6 +340,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
             # push the batch into pipeline
             batched_requests.start_one_iteration(time.time())
             self.batches_in_pipeline.append(batched_requests)
+
             if self.profiling:
                 remote_calls = self._remote_call_all_workers_async(
                     "step",
@@ -428,6 +361,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                     self.block_manager.get_partial_block_table(
                         batched_requests.get_request_ids()
                     ),
+                    batched_requests.get_original_input_tokens()
                 )
             pp_size = self.parallel_config.pipeline_parallel_size
             tp_size = self.parallel_config.tensor_parallel_size
@@ -478,7 +412,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
 
                 self.batches_in_pipeline.pop(0)
                 self.batches_ret_futures.pop(0)
-                ''' 
+                 
                 # Inform the user that the request has finished the context stage
                 for request in finished_batch.requests:
                     if not request.is_finished:
@@ -489,8 +423,10 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                             self.parallel_config,
                         )
                         self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded
+                        
                     else:
                         self._free_request_resources(request.request_id)
+
                 '''
                 #for chunked prefill
                 for request in finished_batch.requests:
@@ -506,7 +442,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                         self.scheduler.running_queue.append(request)
                     else:
                         self._free_request_resources(request.request_id)
-                
+                '''
     def clear_migrated_blocks_callback(self, migrated_request: MigratingRequest):
         """
         Called when the decoding engine finishes migrating the blocks of the request.
@@ -638,7 +574,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
             migrating_req.req.request_id,
             LifetimeEvent(LifetimeEventType.MigrationEnd)
         )
-    
+        print("migrated blocks")
         # Clear the blocks on the context engine's side
         self.clear_migrated_blocks_callback(migrating_req)
             
@@ -682,6 +618,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
             # push the batch into pipeline
             batched_requests.start_one_iteration(time.time())
             self.batches_in_pipeline.append(batched_requests)
+            
             remote_calls = self._remote_call_all_workers_async(
                 "step",
                 batched_requests.get_request_ids(),
@@ -690,7 +627,10 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
                 self.block_manager.get_partial_block_table(
                     batched_requests.get_request_ids()
                 ),
+                batched_requests.get_original_input_tokens()
             )
+            
+            
             # only the leader of the last stage return valid output, i.e., generated tokens ids
             self.batches_ret_futures.append(remote_calls[(pp_size - 1) * tp_size])
 

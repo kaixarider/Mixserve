@@ -36,7 +36,8 @@ class OfflineLLM:
         disagg_parallel_config: DisaggParallelConfig,
         cache_config: CacheConfig,
         context_sched_config: ContextStageSchedConfig,
-        decoding_sched_config: DecodingStageSchedConfig
+        decoding_sched_config: DecodingStageSchedConfig,
+        profiling:bool=False
     ):
         self.engine = LLMEngine(
             model_config,
@@ -44,7 +45,7 @@ class OfflineLLM:
             cache_config,
             context_sched_config,
             decoding_sched_config,
-            profiling=False
+            profiling
         )
         
         asyncio.run(self.engine.initialize())

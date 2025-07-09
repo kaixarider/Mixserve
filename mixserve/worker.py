@@ -5,11 +5,12 @@ import copy
 import time
 from typing import List, Tuple, Optional
 import socket
-
+import os
+import sqlite3
 import ray
 import torch
 import torch.distributed
-
+from importlib.resources import files
 from mixserve.config import ModelConfig, CacheConfig, ParallelConfig
 from mixserve.request import Request, BatchedRequests
 from mixserve.utils import set_random_seed, cudaMemoryIpcHandle, Stage
@@ -73,12 +74,81 @@ class ParaWorker:
         # Statistics
         self.execution_time = 0.0
         self.blocked_swapping_time = 0.0
-
+     
+    def create_table(self):
+        package_root = files('mixserve')
+        worker_db_path=os.path.join(package_root,f'benchdb/test_device{self.gpu_id}.db')
+        logger.info(f"{self.stage} worker {self.gpu_id} has created its database")
+        conn = sqlite3.connect(worker_db_path)
+        cursor = conn.cursor()
+        cursor.execute(f'''
+        CREATE TABLE IF NOT EXISTS sample_time(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sample_time REAL,
+        batchsize,int
+        )
+        ''')
+    # 创建decode_attention表（如果不存在）
+        cursor.execute(f'''
+        CREATE TABLE IF NOT EXISTS decode_attention (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            decode_attention REAL,
+            batchsize INTEGER,
+            current_length INTEGER,
+            input_length INTEGER
+        )
+        ''')
+        
+        # 创建decode_gemm表（如果不存在）
+        cursor.execute(f'''
+        CREATE TABLE IF NOT EXISTS decode_gemm (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            decode_gemm REAL,
+            batchsize INTEGER,
+            type TEXT
+        )
+        ''')
+        cursor.execute(f'''
+        CREATE TABLE IF NOT EXISTS decode_moe (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            decode_moe REAL,
+            batchsize INTEGER
+        )
+        ''')
+        # 创建prefill_attention表（如果不存在）
+        cursor.execute(f'''
+        CREATE TABLE IF NOT EXISTS prefill_attention (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            prefill_attention REAL,
+            input_tokens INTEGER
+        )
+        ''')
+        
+        # 创建prefill_gemm表（如果不存在）
+        cursor.execute(f'''
+        CREATE TABLE IF NOT EXISTS prefill_gemm (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            prefill_gemm REAL,
+            input_tokens INTEGER,
+            type TEXT
+        )
+        ''')
+        
+        cursor.execute(f'''
+        CREATE TABLE IF NOT EXISTS prefill_moe(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            prefill_moe REAL,
+            input_tokens INTEGER
+        )
+        ''')
+        conn.commit()
+        conn.close()
     def ready(self):
         """
         Ray functions queue inside one single actor to be executed in order.
         If ready is called, the actor is ready.
         """
+        self.create_table()
         logger.info(f"Worker {self.stage}.#{self.worker_id} created on host {socket.gethostname()} and gpu #{self.gpu_id}")
         pass
 
@@ -200,7 +270,7 @@ class ParaWorker:
         original_input_len:List[int]
     ) -> List[int]:
         """Run one step of inference on the batch of requests."""
-
+        print(f"original_input_len is {original_input_len}")
         start = time.time()
         # Check whether synchronization is necessary
         for request_id in request_ids:
@@ -215,6 +285,7 @@ class ParaWorker:
         start = time.time()
         # print(f"Worker {self.stage}.#{self.worker_id} Step begin")
         # run forward
+
         generated_tokens_ids = self.model.forward(
             input_tokens_batched,
             first_token_indexes,
@@ -222,8 +293,9 @@ class ParaWorker:
             self.v_cache,
             block_table,
             original_input_len,
-            profiling=self.profiling
+            self.profiling
         )
+
         self.execution_time += time.time() - start
         # print(f"Worker {self.stage}.#{self.worker_id} Step end")
 

@@ -119,7 +119,7 @@ class LLMEngine:
             placement_groups,
             self._on_new_step_output_callback,
             self._on_new_lifetime_event_callback,
-            profiling=profiling
+            profilng=profiling
         )
         
         logger.info("Initializing decoding stage LLM engine")

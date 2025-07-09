@@ -259,7 +259,7 @@ class Request:
             return [self.generated_token_ids[-1]]
     
     def get_num_input_tokens(self) -> int:
-        return len(self.get_input_tokens_ids())
+        return len(self.prompt_token_ids)
 
     def get_first_new_token_index(self) -> int:
         """The index of the first newly generated tokens.
