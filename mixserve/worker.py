@@ -104,8 +104,7 @@ class ParaWorker:
         CREATE TABLE IF NOT EXISTS decode_gemm (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             decode_gemm REAL,
-            batchsize INTEGER,
-            type TEXT
+            batchsize INTEGER
         )
         ''')
         cursor.execute(f'''
@@ -129,8 +128,7 @@ class ParaWorker:
         CREATE TABLE IF NOT EXISTS prefill_gemm (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             prefill_gemm REAL,
-            input_tokens INTEGER,
-            type TEXT
+            input_tokens INTEGER
         )
         ''')
         
@@ -270,7 +268,7 @@ class ParaWorker:
         original_input_len:List[int]
     ) -> List[int]:
         """Run one step of inference on the batch of requests."""
-        print(f"original_input_len is {original_input_len}")
+
         start = time.time()
         # Check whether synchronization is necessary
         for request_id in request_ids:
