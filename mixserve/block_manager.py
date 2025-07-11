@@ -107,12 +107,13 @@ class BlockManager:
 
     def get_num_blocks_needed(self, request: Request):
         """Get the number of blocks needed for a request"""
+        
         return (
             request.get_input_len()
             + request.get_output_len()
             + self.cache_config.block_size
             - 1
-        ) // self.cache_config.block_size
+        ) // self.cache_config.block_size if not request.is_context_stage() else request.prefill_token_this_iteration+request.computed_tokens
 
     def get_num_append_blocks_needed(self, request: Request) -> int:
         """Get the number of blocks needed for a request already in GPU"""

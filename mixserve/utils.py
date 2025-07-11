@@ -6,7 +6,7 @@ import torch
 import uuid
 from typing import TypeAlias, List
 from enum import Enum
-
+import ray
 GB = 1 << 30
 MB = 1 << 20
 
@@ -81,4 +81,43 @@ class Stage(Enum):
 
     def __str__(self) -> str:
         return self.value
+
+def get_node_gpu_count():
+    # 获取Ray集群中的节点信息
+    node_info = ray.nodes()
     
+    # 统计每个节点的GPU数量
+    node_gpu_count = {}
+    for node in node_info:
+        node_id = node['NodeID']
+        gpu_count = node.get('Resources', {}).get('GPU', 0)
+        node_gpu_count[node_id] = gpu_count
+    
+    return node_gpu_count
+
+# 逻辑ID转物理ID
+def logical_to_physical(logical_id):
+    node_gpu_count = get_node_gpu_count()
+    
+    # 找到对应的节点和GPU
+    gpu_count_so_far = 0
+    for node_id, gpu_count in node_gpu_count.items():
+        if logical_id < gpu_count_so_far + gpu_count:
+            # 计算在该节点中的物理ID
+            physical_id = logical_id - gpu_count_so_far
+            return (node_id, physical_id)
+        gpu_count_so_far += gpu_count
+    raise ValueError("Invalid logical ID")
+
+# 物理ID转逻辑ID
+def physical_to_logical(node_id, physical_id):
+    node_gpu_count = get_node_gpu_count()
+    
+    gpu_count_so_far = 0
+    for node_id_check, gpu_count in node_gpu_count.items():
+        if node_id_check == node_id:
+            # 在该节点中查找物理ID对应的逻辑ID
+            logical_id = gpu_count_so_far + physical_id
+            return logical_id
+        gpu_count_so_far += gpu_count
+    raise ValueError("Invalid node ID or physical ID")

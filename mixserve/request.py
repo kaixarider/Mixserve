@@ -199,7 +199,7 @@ class Request:
         self.computed_tokens=0 #record the number of prefilled tokens.works when chunked prefill is enabled
         self.prefill_token_this_iteration=0#record the number of tokens to be prefilled this iteration
         # mix_function
-        self.local_token=0
+        self.local_token=2
     def get_priority(self) -> int:
         return self.priority
     
@@ -234,7 +234,10 @@ class Request:
     def get_input_len(self) -> int:
         return len(self.prompt_token_ids)
     def get_uncomputed_len(self)->int:
-        return len(self.get_input_tokens_ids())-self.computed_tokens
+        if self.is_context_stage():
+            return len(self.get_input_tokens_ids())-self.computed_tokens
+        else:
+            return 0
     def get_output_len(self) -> int:
         assert len(self.generated_tokens) == len(self.generated_token_ids)
         return len(self.generated_token_ids)
@@ -275,12 +278,7 @@ class Request:
             if self.is_context_stage()
             else self.get_input_len() + self.get_output_len() - 1
         )
-    def get_first_new_token_index_chunked_prefill(self)->int:
-        return (
-            self.computed_tokens 
-            if self.is_context_stage()
-            else self.get_input_len() + self.get_output_len() - 1
-        )
+    
     def get_process_time(self) -> float:
         return self.process_time
 
@@ -382,7 +380,11 @@ class BatchedRequests:
         ):
             request.last_step_time = end_time
             request.add_process_time(end_time - self.start_time)
-            request.add_generated_token(generated_token, generated_token_id)
+            if request.is_context_stage():
+                request.computed_tokens+=request.prefill_token_this_iteration
+                request.prefill_token_this_iteration=0
+            if request.get_uncomputed_len()==0:
+                request.add_generated_token(generated_token, generated_token_id)
         self.start_time = None
         self.is_running = False
 

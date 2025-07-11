@@ -146,7 +146,8 @@ class ParaWorker:
         Ray functions queue inside one single actor to be executed in order.
         If ready is called, the actor is ready.
         """
-        self.create_table()
+        if (self.profiling):
+            self.create_table()
         logger.info(f"Worker {self.stage}.#{self.worker_id} created on host {socket.gethostname()} and gpu #{self.gpu_id}")
         pass
 

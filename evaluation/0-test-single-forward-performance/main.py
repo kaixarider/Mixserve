@@ -50,7 +50,7 @@ def get_profiling_params() -> list[TestParamGroup]:
                 )
                 for (batch_size, input_len) in [
                     (batch_size, input_len)
-                    for batch_size in [1, 2, 4, 8, 16, 32, 64, 96, 128, 160, 192]
+                    for batch_size in [96]
                     for input_len in [4, 8, 16, 32, 48, 64, 96, 128, 192, 256, 284, 512, 768, 1024, 1536, 2020]
                     if batch_size * ((input_len+15)//16*16) <= num_tokens_limit
                 ]

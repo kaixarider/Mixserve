@@ -150,6 +150,7 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
                 self.num_on_fly_request_block 
                 <= self.block_manager.max_num_gpu_blocks
             )
+            
         def _check_add_prefill(req:Request)->bool:
             assert len(req.generated_token_ids)==0,'only schedule prefill requests!'
             return (#Limit 1.batch size
@@ -167,21 +168,25 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
                 )
             )and(#Limit 3. blocks needed
                   sum([
-                    self._get_block_needed(len(req.prompt_token_ids))
+                    self._get_block_needed(len(req.prompt_token_ids)) if req.is_context_stage() else self._get_block_needed(len(req.prompt_token_ids)+len(req.generated_token_ids))
                     for req in next_batch.requests + [req]
                 ]) +
                 sum([
-                    self._get_block_needed(len(req.prompt_token_ids))
+                    self._get_block_needed(len(req.prompt_token_ids)+len(req.generated_token_ids))
                     for req in self.unaccepted_queue
                 ]) +
                 self.num_on_fly_request_block 
                 <= self.block_manager.max_num_gpu_blocks
             )
         '''scheduler decoding requests first'''
-        for i,request in enumerate(self.running_queue):
-            if _check_add_decode(request) and request.get_output_len()<request.local_token:
+        i = 0
+        while i < len(self.running_queue):
+            request = self.running_queue[i]
+            if _check_add_decode(request) and request.get_output_len() < request.local_token:
                 next_batch.add_request(request)
-                del self.running_queue[i]
+                self.running_queue.pop(i)  
+            else:
+                i += 1  
         while len(self.waiting_queue) > 0:
             request = (copy.deepcopy(self.waiting_queue[0]))
             if _check_add_prefill(request):
@@ -190,9 +195,10 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
                     next_batch.add_request(request)
                     self.waiting_queue.pop(0)
                 else:
-                    num_to_be_computed_tokens=self.sched_config.chunk_size-next_batch.get_num_current_input_tokens()
+                    num_to_be_computed_tokens=self.sched_config.chunk_size-next_batch.get_num_current_input_tokens()          
                     self.waiting_queue[0].add_computed_tokens(num_to_be_computed_tokens)
                     request.set_to_be_prefilled_tokens(num_to_be_computed_tokens)
+                    next_batch.add_request(request)
                     break
             else:
                 break
@@ -252,11 +258,11 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
 
     def on_finish_requests(self, batch: BatchedRequests):
         for request in batch.requests:
-            if not request.is_finished:
+            if not request.is_finished and request.local_token==len(request.generated_token_ids):
                 self.unaccepted_queue.append(request)
         
         self.num_on_fly_request_block -= sum([
-            self._get_block_needed(req.get_input_len())
+            self._get_block_needed(req.get_input_len()+request.local_token) if request.local_token==len(request.generated_token_ids) else 0
             for req in batch.requests
         ])
     
