@@ -23,19 +23,15 @@ class ProfileFCFSScheduler:
         self.parallel_config = parallel_config
         self.block_manager = block_manager
         
-        
         self.prefill_queue: List[Request] = []
-        
-        self.decode_queue: List[Request] = []
-        
+        self.decoding_queue: List[Request] = [] 
         self.num_on_fly_blocks = 0
 
     def add_request(self, request: Request) -> None:
-        
         if len(request.generated_token_ids) == 0:
             self.prefill_queue.append(request)
         else:
-            self.decode_queue.append(request)
+            self.decoding_queue.append(request)
 
     def abort_request(self, request_id: int) -> None:
         
@@ -44,9 +40,9 @@ class ProfileFCFSScheduler:
                 del self.prefill_queue[i]
                 return
 
-        for i, req in enumerate(self.decode_queue):
+        for i, req in enumerate(self.decoding_queue):
             if req.request_id == request_id:
-                del self.decode_queue[i]
+                del self.decoding_queue[i]
                 return
 
     def _get_block_needed(self, request: Request) -> int:
@@ -61,8 +57,7 @@ class ProfileFCFSScheduler:
            
             if len(next_batch) >= self.sched_config.max_batch_size:
                 return False
-            
-           
+
             current_tokens = next_batch.get_num_input_tokens()
             new_tokens = req.get_num_input_tokens()
             if current_tokens + new_tokens > self.sched_config.max_tokens_per_batch:
@@ -84,18 +79,15 @@ class ProfileFCFSScheduler:
                 if _check_add_request(req):
                     next_batch.add_request(req)
                     prefill_indices.append(i)
-                    # 批次满了就停止
                     if len(next_batch) >= self.sched_config.max_batch_size:
                         break
-            
-            
             for i in reversed(prefill_indices):
                 del self.prefill_queue[i]
 
         
         else:
             decode_indices = []
-            for i, req in enumerate(self.decode_queue):
+            for i, req in enumerate(self.decoding_queue):
                 if _check_add_request(req):
                     next_batch.add_request(req)
                     decode_indices.append(i)
@@ -105,7 +97,7 @@ class ProfileFCFSScheduler:
             
             
             for i in reversed(decode_indices):
-                del self.decode_queue[i]
+                del self.decoding_queue[i]
 
         
         self.num_on_fly_blocks += sum(self._get_block_needed(req) for req in next_batch.requests)
@@ -118,14 +110,14 @@ class ProfileFCFSScheduler:
         for req in batch.requests:
             if not req.is_finished:
                 
-                self.decode_queue.append(req)
+                self.decoding_queue.append(req)
             else:
                 #
                 self.block_manager.free_blocks(req.request_id)
     def print_status(self) -> None:
         logger.info(
             f"(profile) Prefill queue: {len(self.prefill_queue)}, "
-            f"Decode queue: {len(self.decode_queue)}, "
+            f"Decode queue: {len(self.decoding_queue)}, "
             f"On-fly blocks: {self.num_on_fly_blocks}"
         )
     def __repr__(self) -> str:

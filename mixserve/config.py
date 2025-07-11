@@ -110,7 +110,7 @@ class ContextStageSchedConfig:
         self.max_tokens_per_batch = max_tokens_per_batch
         self.parallel_config = parallel_config
         #chunk_size is useful when chunked prefill is enable
-        self.chunk_size=10
+        self.chunk_size=4096
 class DecodingStageSchedConfig:
     """Configuration for the decoding stage scheduler.
 
