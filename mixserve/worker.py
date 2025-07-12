@@ -77,8 +77,9 @@ class ParaWorker:
      
     def create_table(self):
         package_root = files('mixserve')
-        worker_db_path=os.path.join(package_root,f'benchdb/test_device{self.gpu_id}.db')
+        worker_db_path=os.path.join(package_root,f'benchdb/test_device{self.gpu_id}_tp{self.parallel_config.tensor_parallel_size}_pp{self.parallel_config.pipeline_parallel_size}.db')
         logger.info(f"{self.stage} worker {self.gpu_id} has created its database")
+        os.environ['db_path'] = worker_db_path
         conn = sqlite3.connect(worker_db_path)
         cursor = conn.cursor()
         cursor.execute(f'''
