@@ -31,7 +31,7 @@ from mixserve.lifetime import LifetimeEvent, LifetimeEventType
 logger = init_logger(__name__)
 
 
-class LLMEngine:
+class LLMProfileEngine:
     """
     LLMEngine: An LLMEngine launches the model executor workers and maintains runtime information.
 
@@ -78,19 +78,18 @@ class LLMEngine:
     Note: Users may not use LLMEngine directly, but use more user-friendly wrapper classes
     OfflineLLM and AsyncLLM instead.
     """
-
+    
     def __init__(
         self,
         model_config: ModelConfig,
         cache_config: CacheConfig,
-        context_sched_config: ContextStageSchedConfig,
-        para_config:ParallelConfig,
-        profiling:bool=False
+        sched_config: ContextStageSchedConfig,
+        para_config:ParallelConfig
     ):
         self.model_config = model_config
         self.para_config = para_config
         self.cache_config = cache_config
-        self.context_sched_config = context_sched_config
+        self.sched_config = sched_config
         self.request_counter = Counter()
         self.tokenizer = get_tokenizer(
             model_config.tokenizer,
@@ -98,7 +97,6 @@ class LLMEngine:
             trust_remote_code=model_config.trust_remote_code,
         )
         
-        self.bridge_queue = asyncio.Queue()
         
         logger.info("Initializing placement group")
         placement_groups = self._init_placement_groups()
@@ -108,10 +106,10 @@ class LLMEngine:
             self.model_config,
             self.para_config,
             self.cache_config,
-            self.context_sched_config,
+            self.sched_config,
             placement_groups,
-            self._on_new_lifetime_event_callback,
-            self._on_new_step_output_callback
+            self._on_new_step_output_callback,
+            self._on_new_lifetime_event_callback
         )
         
         
@@ -187,14 +185,7 @@ class LLMEngine:
         return placement_groups
         
     async def initialize(self):
-        await asyncio.gather(
-            self.context_engine.initialize(),
-            self.decoding_engine.initialize()
-        )
-        await self.decoding_engine.register_kvcache_mem_handles(
-            self.context_engine.parallel_config,
-            self.context_engine.kv_cache_mem_handles
-        )
+        await self.profile_engine.initialize()
         self.engine_initialized = True
         
     def _remote_call_all_workers(
@@ -290,23 +281,20 @@ def add_engine_cli_args(parser: argparse.ArgumentParser):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--use-dummy-weights", action="store_true")
     
-    parser.add_argument("--context-pipeline-parallel-size", type=int, default=1)
-    parser.add_argument("--context-tensor-parallel-size", type=int, default=1)
-    parser.add_argument("--decoding-pipeline-parallel-size", type=int, default=1)
-    parser.add_argument("--decoding-tensor-parallel-size", type=int, default=1)
+    parser.add_argument("--pipeline-parallel-size", type=int, default=1)
+    parser.add_argument("--tensor-parallel-size", type=int, default=1)
+    
     
     parser.add_argument("--block-size", type=int, default=16)
     parser.add_argument("--max-num-blocks-per-req", type=int, default=256)
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.9)
     parser.add_argument("--swap-space", type=int, default=16)
     
-    parser.add_argument("--context-sched-policy", type=str, default="fcfs")
-    parser.add_argument("--context-max-batch-size", type=int, default=256)
-    parser.add_argument("--context-max-tokens-per-batch", type=int, default=4096)
+    parser.add_argument("--sched-policy", type=str, default="fcfs")
+    parser.add_argument("--max-batch-size", type=int, default=256)
+    parser.add_argument("--max-tokens-per-batch", type=int, default=4096)
     
-    parser.add_argument("--decoding-sched-policy", type=str, default="fcfs")
-    parser.add_argument("--decoding-max-batch-size", type=int, default=256)
-    parser.add_argument("--decoding-max-tokens-per-batch", type=int, default=8192)
+   
     
     parser.add_argument("--simulator-mode", action="store_true")
     parser.add_argument("--profiler-data-path", type=str, default=None)

@@ -17,3 +17,4 @@ torch.ops.load_library(LIB_PATH)
 
 from mixserve.llm import OfflineLLM
 from mixserve.request import SamplingParams
+from mixserve.llm import OfflineProfileLLM

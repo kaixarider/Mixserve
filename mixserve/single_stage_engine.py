@@ -27,8 +27,8 @@ from mixserve.block_manager import BlockManager
 from mixserve.worker import ParaWorker
 from mixserve.context_stage_scheduler import ContextStageSchedConfig, ContextStageScheduler, get_context_stage_scheduler
 from mixserve.decoding_stage_scheduler import DecodingStageSchedConfig, DecodingStageScheduler, get_decoding_stage_scheduler
-from mixserve.profile_scheduler import ProfileFCFSScheduler
-import sqlite3
+from mixserve.profile_scheduler import ProfileFCFSScheduler,get_profile_stage_scheduler
+
 logger = init_logger(__name__)
 
 # Sleep for this many seconds when there is no request in ContextStageLLMEngine.step()
@@ -74,7 +74,7 @@ class SingleStageLLMEngine(ABC):
     This class is the base class for ContextStageLLMEngine and DecodingStageLLMEngine.
     """
     @abstractmethod
-    def _get_scheduler(self) -> ContextStageScheduler | DecodingStageScheduler:
+    def _get_scheduler(self) -> ContextStageScheduler | DecodingStageScheduler|ProfileFCFSScheduler:
         raise NotImplementedError()
     
     def _free_request_resources(self, request_id: int) -> None:
@@ -118,13 +118,20 @@ class SingleStageLLMEngine(ABC):
         We seperate this function from __init__ because we want to run it in an async way
         to enable parallel initialization between Engines.
         """
-        logger.info(f"Initializing {self.stage.name} workers")
+        if self.stage is not None:
+            logger.info(f"Initializing {self.stage.name} workers")
+        else:
+            logger.info(f"Initializing profile workers")
         await self._init_workers()
-        
-        logger.info(f"Initializing {self.stage.name} models")
+        if self.stage is not None:
+            logger.info(f"Initializing {self.stage.name} models")
+        else:
+            logger.info(f"Initializing profile models")
         await self._init_model()
-        
-        logger.info(f"Initializing {self.stage.name} kvcaches")
+        if self.stage is not None:
+            logger.info(f"Initializing {self.stage.name} kvcaches")
+        else:
+            logger.info(f"Initializing kvcaches")
         self.num_gpu_blocks, self.num_cpu_blocks = await self._init_kvcache()
 
         self.block_manager = BlockManager(
@@ -273,7 +280,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
         placement_groups: List[PlacementGroup],
         engine_on_new_step_output_callback: Callable[[int, StepOutput], None],
         engine_on_new_lifetime_event_callback: Callable[[int, LifetimeEvent, bool], None],
-        profilng:bool
+        profilng:bool=False
     ):
         super().__init__(
             Stage.CONTEXT,
@@ -310,10 +317,8 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
         Note2. Pipeline parallel is not tested yet
         """
         # pick next batch from scheduler
-        if self.profiling:
-            batched_requests = self.scheduler.get_next_batch_and_pop()
-        else:
-            batched_requests = self.scheduler.schedule_chunked_prefill()
+        
+        batched_requests = self.scheduler.schedule_chunked_prefill()
         if len(batched_requests) == 0:
             # Two cases may cause len(batched_requests) == 0:
             # 1. No request in the waiting queue
@@ -342,28 +347,17 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
             batched_requests.start_one_iteration(time.time())
             self.batches_in_pipeline.append(batched_requests)
 
-            if self.profiling:
-                remote_calls = self._remote_call_all_workers_async(
-                    "step",
-                    batched_requests.get_request_ids(),
-                    batched_requests.get_input_tokens_batched(),
-                    batched_requests.get_first_token_indexes(),
-                    self.block_manager.get_partial_block_table(
-                        batched_requests.get_request_ids()
-                    ),
-                    batched_requests.get_original_input_tokens()
-                )
-            else:
-                remote_calls = self._remote_call_all_workers_async(
-                    "step",
-                    batched_requests.get_request_ids(),
-                    batched_requests.get_input_tokens_batched_for_chunked_prefill(),
-                    batched_requests.get_first_token_indexes(),
-                    self.block_manager.get_partial_block_table(
-                        batched_requests.get_request_ids()
-                    ),
-                    batched_requests.get_original_input_tokens()
-                )
+            
+            remote_calls = self._remote_call_all_workers_async(
+                "step",
+                batched_requests.get_request_ids(),
+                batched_requests.get_input_tokens_batched_for_chunked_prefill(),
+                batched_requests.get_first_token_indexes(),
+                self.block_manager.get_partial_block_table(
+                    batched_requests.get_request_ids()
+                ),
+                batched_requests.get_original_input_tokens()
+            )
             pp_size = self.parallel_config.pipeline_parallel_size
             tp_size = self.parallel_config.tensor_parallel_size
             # only the leader of the last stage return valid output, i.e., generated tokens ids
@@ -414,22 +408,8 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
 
                 self.batches_in_pipeline.pop(0)
                 self.batches_ret_futures.pop(0)
-                '''
-                # Inform the user that the request has finished the context stage
-                for request in finished_batch.requests:
-                    if not request.is_finished:
-                        # Push the request into the bridge queue if it is not finished
-                        migrating_req = MigratingRequest(
-                            request,
-                            self.block_manager.get_block_table(request.request_id),
-                            self.parallel_config,
-                        )
-                        self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded
-                        
-                    else:
-                        self._free_request_resources(request.request_id)
-
-                '''
+                
+                
                 #for chunked prefill
                 for request in finished_batch.requests:
                     if not request.is_finished and request.local_token==len(request.generated_token_ids):
@@ -446,6 +426,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                         continue
                     else:
                         self._free_request_resources(request.request_id)
+                        
     def clear_migrated_blocks_callback(self, migrated_request: MigratingRequest):
         """
         Called when the decoding engine finishes migrating the blocks of the request.
@@ -716,8 +697,8 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
         self.scheduler.print_status()
 
 class ProfileEngine(SingleStageLLMEngine):
-    def _get_scheduler(self) -> ContextStageScheduler:
-        return get_context_stage_scheduler(
+    def _get_scheduler(self) -> ProfileFCFSScheduler:
+        return get_profile_stage_scheduler(
             self.sched_config,
             self.parallel_config,
             self.block_manager
@@ -732,7 +713,7 @@ class ProfileEngine(SingleStageLLMEngine):
         placement_groups: List[PlacementGroup],
         engine_on_new_step_output_callback: Callable[[int, StepOutput], None],
         engine_on_new_lifetime_event_callback: Callable[[int, LifetimeEvent, bool], None],
-        profilng:bool
+        profilng:bool=True
     ):
         super().__init__(
             None,
@@ -779,7 +760,7 @@ class ProfileEngine(SingleStageLLMEngine):
             self.batches_ret_futures.append(None)
             await asyncio.sleep(SLEEP_WHEN_CONTEXT_NO_REQUEST)
         else:
-            logger.info(f"(context) Forwarding with lengths {[len(request.get_input_tokens_ids) for request in batched_requests.requests]}")
+            logger.info(f" Forwarding with lengths {[len(request.get_input_tokens_ids()) if request.is_context_stage() else 1 for request in batched_requests.requests]}")
             # allocate blocks as needed
             self.block_manager.allocate_blocks_batched(batched_requests)
             
@@ -832,7 +813,7 @@ class ProfileEngine(SingleStageLLMEngine):
                     try:
                         token = self.tokenizer.decode(gen_token_id)
                     except Exception as e:
-                        print(f"(context) Warning: Cannot decode token with id {gen_token_id}. Error: {e}")
+                        print(f" Warning: Cannot decode token with id {gen_token_id}. Error: {e}")
                         token = ""
                     generated_tokens.append(token)
 
@@ -864,11 +845,8 @@ class ProfileEngine(SingleStageLLMEngine):
                 
                 # Inform the user that the request has finished the context stage
                 for request in finished_batch.requests:
-                    if not request.is_finished:
+                    if  request.is_finished:
                         # Push the request into the bridge queue if it is not finished
-                        self.scheduler.decoding_queue.append(request)
-                    
-                    else:
                         self._free_request_resources(request.request_id)
 
     async def start_event_loop(self):

@@ -51,7 +51,7 @@ class ProfileFCFSScheduler:
         total_tokens = len(request.prompt_token_ids) + len(request.generated_token_ids)
         return (total_tokens + block_size - 1) // block_size
 
-    def get_next_batch(self) -> BatchedRequests:
+    def get_next_batch_and_pop(self) -> BatchedRequests:
         next_batch = BatchedRequests()
         def _check_add_request(req: Request) -> bool:
            
@@ -72,11 +72,12 @@ class ProfileFCFSScheduler:
             
             return True
 
-       
+
         if self.prefill_queue:
             prefill_indices = []
             for i, req in enumerate(self.prefill_queue):
                 if _check_add_request(req):
+                    req.prefill_token_this_iteration=len(req.get_input_tokens_ids())
                     next_batch.add_request(req)
                     prefill_indices.append(i)
                     if len(next_batch) >= self.sched_config.max_batch_size:
@@ -105,15 +106,13 @@ class ProfileFCFSScheduler:
 
     def on_finish_requests(self, batch: BatchedRequests) -> None:
         
-        self.num_on_fly_blocks -= sum(self._get_block_needed(req) for req in batch.requests)
-        
         for req in batch.requests:
-            if not req.is_finished:
-                
-                self.decoding_queue.append(req)
+            if req.is_finished:
+                self.num_on_fly_blocks -= sum(self._get_block_needed(req) for req in batch.requests)
             else:
-                #
-                self.block_manager.free_blocks(req.request_id)
+                self.decoding_queue.append(req)
+            
+                
     def print_status(self) -> None:
         logger.info(
             f"(profile) Prefill queue: {len(self.prefill_queue)}, "
@@ -125,4 +124,11 @@ class ProfileFCFSScheduler:
             f"StrictOrderProfileScheduler(max_batch_size={self.sched_config.max_batch_size}, "
             f"max_tokens_per_batch={self.sched_config.max_tokens_per_batch})"
         )
-   
+
+def get_profile_stage_scheduler(
+    sched_config: ContextStageSchedConfig,
+    parallel_config: ParallelConfig,
+    block_manager: BlockManager
+) -> ProfileFCFSScheduler:
+    if sched_config.policy == "fcfs":
+        return ProfileFCFSScheduler(sched_config,parallel_config,block_manager)

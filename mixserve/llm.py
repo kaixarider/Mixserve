@@ -17,7 +17,8 @@ from mixserve.config import (
     DecodingStageSchedConfig
 )
 from mixserve.lifetime import LifetimeEvent, LifetimeEventType
-from mixserve.single_stage_engine import StepOutput,ProfileEngine
+from mixserve.single_stage_engine import StepOutput
+from mixserve.profile_engine import LLMProfileEngine
 from mixserve.engine import LLMEngine
 from mixserve.logger import init_logger
 from mixserve.request import Request, SamplingParams
@@ -109,7 +110,7 @@ class OfflineProfileLLM:
         parallel_config:ParallelConfig,
         cache_config: CacheConfig,
         context_sched_config: ContextStageSchedConfig,
-        profiling:bool=False
+        profiling:bool=True
     ):
         self.request_outputs: Dict[int, asyncio.Queue[StepOutput]] = {}
         
@@ -119,14 +120,12 @@ class OfflineProfileLLM:
         # TODO: clear this automatically to avoid memory leak
         self.request_lifetime_events: Dict[int, List[LifetimeEvent]] = {}
         
-        self.engine = ProfileEngine(
+        self.engine = LLMProfileEngine(
             model_config=model_config,
-            parallel_config=parallel_config,
+            para_config=parallel_config,
             cache_config=cache_config,
             sched_config=context_sched_config,
-            placement_groups=self._init_placement_groups(model_config,parallel_config),
-            engine_on_new_lifetime_event_callback=self._on_new_lifetime_event_callback,
-            engine_on_new_step_output_callback=self._on_new_step_output_callback
+            
         )
         asyncio.run(self.engine.initialize())
         
