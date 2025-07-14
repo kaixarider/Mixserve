@@ -5,11 +5,11 @@ import asyncio
 import json
 
 prompts = [
-    "To be or not to be",
-    "One two three four five",
-    "A shoulder for the past, let out the",
-    "Life blooms like a flower, far",
-    "Genshin Impact is"
+    "To be or not to be"*50,
+    "One two three four five"*100,
+    "A shoulder for the past, let out the"*20,
+    "Life blooms like a flower, far"*10,
+    "Genshin Impact is"*5
 ]
 
 async def main(args: argparse.Namespace):

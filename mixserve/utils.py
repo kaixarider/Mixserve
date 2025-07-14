@@ -6,6 +6,7 @@ import torch
 import uuid
 from typing import TypeAlias, List
 from enum import Enum
+from typing import Dict,Tuple
 import ray
 GB = 1 << 30
 MB = 1 << 20
@@ -121,3 +122,18 @@ def physical_to_logical(node_id, physical_id):
             return logical_id
         gpu_count_so_far += gpu_count
     raise ValueError("Invalid node ID or physical ID")
+
+def get_node_gpu_count() -> Dict[str, int]:
+    nodes = ray.nodes()
+    return {node['NodeManagerAddress']: int(node['Resources'].get('GPU', 0)) for node in nodes if node['Alive']}
+
+def get_logical_to_physical_map() -> Dict[int, Tuple[str, int]]:
+    node_gpu_count = get_node_gpu_count()
+    logical_to_physical_map = {}
+    gpu_count_so_far = 0
+    for node_id, gpu_count in node_gpu_count.items():
+        for i in range(gpu_count):
+            logical_id = gpu_count_so_far + i
+            logical_to_physical_map[logical_id] = (node_id, i)
+        gpu_count_so_far += gpu_count
+    return logical_to_physical_map

@@ -285,7 +285,6 @@ class ParaWorker:
         start = time.time()
         # print(f"Worker {self.stage}.#{self.worker_id} Step begin")
         # run forward
-
         generated_tokens_ids = self.model.forward(
             input_tokens_batched,
             first_token_indexes,
@@ -295,7 +294,7 @@ class ParaWorker:
             original_input_len,
             self.profiling
         )
-
+        
         self.execution_time += time.time() - start
         # print(f"Worker {self.stage}.#{self.worker_id} Step end")
 

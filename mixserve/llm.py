@@ -109,8 +109,7 @@ class OfflineProfileLLM:
         model_config: ModelConfig,
         parallel_config:ParallelConfig,
         cache_config: CacheConfig,
-        context_sched_config: ContextStageSchedConfig,
-        profiling:bool=True
+        context_sched_config: ContextStageSchedConfig
     ):
         self.request_outputs: Dict[int, asyncio.Queue[StepOutput]] = {}
         

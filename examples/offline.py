@@ -15,11 +15,7 @@ args = parser.parse_args()
 
 # Sample prompts.
 prompts = [
-    "Life blooms like a flower. Far away or by the road. Waiting",
-    "A quick brown fox",
-    "Artificial intelligence is",
-    "To be or not to be,",
-    "one two three four"
+   "Eleanor’s training told her to log the artifact, request provenance verification, and file it for conservation. Yet her pulse drummed the rhythm of childhood curiosity, and she chose instead to overlay the mystery map atop an ordinary Mercator. Some islands coincided with familiar archipelagos; others hovered in the blankness of open sea. But when she aligned a translucent grid, she saw that the ink-dashed curves did not mark latitude at all: they charted the migration paths of long-forgotten telegraph cables that had once stitched continents together with copper whispers. Each bend, each loop, matched a documented repair site—places where messages broke, words were lost, and engineers spliced the metal umbilicus anew.She spent nights cross-referencing maritime logs, decoding the polyglot sentence fragments, and slowly formed a hypothesis so strange it made her laugh at its audacity: What if the chart recorded every phrase that had ever vanished inside the hiss of transoceanic static? Capt. Alaric, perhaps more romantic poet than naval officer, had sailed to salvage them—collecting linguistic driftwood. Eleanor pictured him standing on a midnight deck, lowering instruments into black water, fishing for litanies that never arrived in London or Bombay, Manila or Havana."
 ]
 
 # Create a sampling params object.

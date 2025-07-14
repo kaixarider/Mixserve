@@ -199,7 +199,7 @@ class Request:
         self.computed_tokens=0 #record the number of prefilled tokens.works when chunked prefill is enabled
         self.prefill_token_this_iteration=0#record the number of tokens to be prefilled this iteration
         # mix_function
-        self.local_token=2
+        self.local_token=1
     def get_priority(self) -> int:
         return self.priority
     

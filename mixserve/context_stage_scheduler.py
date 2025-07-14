@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 import copy
-from typing import List, Callable, Tuple
+from typing import List, Tuple
 
 from mixserve.config import ContextStageSchedConfig, ParallelConfig
 from mixserve.logger import init_logger

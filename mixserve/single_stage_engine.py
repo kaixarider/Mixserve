@@ -2,7 +2,7 @@ import time, copy
 from typing import Callable, Optional, List, Dict, Tuple
 from abc import ABC, abstractmethod
 import asyncio
-
+import random
 import ray
 from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
 from ray.util.placement_group import PlacementGroup
@@ -91,6 +91,7 @@ class SingleStageLLMEngine(ABC):
         placement_groups: List[PlacementGroup],
         engine_on_new_step_output_callback: Callable[[int, StepOutput], None],   # The LLMEngine's callback function when a new StepOutput of a particular request is generated
         engine_on_new_lifetime_event_callback: Optional[Callable[[int, LifetimeEvent, bool], None]] = None,   # The LLMEngine's callback function when a new LifetimeEvent of a particular request is generated
+        request_finish_callback: Optional[Callable[[int], None]] = None,
         profiling:bool=False
     ):
         self.stage = stage
@@ -101,6 +102,7 @@ class SingleStageLLMEngine(ABC):
         self.engine_on_new_step_output_callback = engine_on_new_step_output_callback
         self.engine_on_new_lifetime_event_callback = engine_on_new_lifetime_event_callback
         self.profiling=profiling
+        self.request_finish_callback = request_finish_callback
         self.tokenizer = get_tokenizer(
             model_config.tokenizer,
             tokenizer_mode=model_config.tokenizer_mode,
@@ -145,7 +147,6 @@ class SingleStageLLMEngine(ABC):
         )
         
         self.scheduler: ContextStageScheduler | DecodingStageScheduler|ProfileFCFSScheduler = self._get_scheduler()
-
         logger.info(f"Scheduler: {self.scheduler}")
         logger.info(f"Block manager: {self.block_manager}")
    
@@ -280,6 +281,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
         placement_groups: List[PlacementGroup],
         engine_on_new_step_output_callback: Callable[[int, StepOutput], None],
         engine_on_new_lifetime_event_callback: Callable[[int, LifetimeEvent, bool], None],
+        request_finish_callback: Optional[Callable[[int], None]] = None,
         profilng:bool=False
     ):
         super().__init__(
@@ -291,6 +293,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
             placement_groups,
             engine_on_new_step_output_callback,
             engine_on_new_lifetime_event_callback,
+            request_finish_callback,
             profiling=profilng
         )
         
@@ -330,7 +333,6 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
             logger.info(f"(context) Forwarding with lengths {[request.prefill_token_this_iteration if request.is_context_stage() else 0 for request in batched_requests.requests]}")
             # allocate blocks as needed
             self.block_manager.allocate_blocks_batched(batched_requests)
-            
             # Log down the lifetime event
             for request in batched_requests.requests:
                 if request.is_context_stage():
@@ -375,12 +377,16 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                     
                 end_time = time.time()
                 generated_tokens = []
-                for gen_token_id in generated_tokens_ids:
+                for i, gen_token_id in enumerate(generated_tokens_ids):
                     try:
                         token = self.tokenizer.decode(gen_token_id)
                     except Exception as e:
                         print(f"(context) Warning: Cannot decode token with id {gen_token_id}. Error: {e}")
-                        token = ""
+                        # replace original token with a legal token
+                        replacement_id = random.randint(50, 5000)
+                        print(f"(context) Replacing token id {gen_token_id} with {replacement_id}")
+                        generated_tokens_ids[i] = replacement_id
+                        token = self.tokenizer.decode(replacement_id)
                     generated_tokens.append(token)
 
                 finished_batch = self.batches_in_pipeline[0]
@@ -412,7 +418,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                 
                 #for chunked prefill
                 for request in finished_batch.requests:
-                    if not request.is_finished and request.local_token==len(request.generated_token_ids):
+                    if not request.is_finished and request.local_token<=len(request.generated_token_ids):
                         # Push the request into the bridge queue if it is not finished
                         migrating_req = MigratingRequest(
                             request,
@@ -425,6 +431,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                     elif not request.is_finished and request.get_computed_tokens()!=0:
                         continue
                     else:
+                        self.request_finish_callback(request.request_id)
                         self._free_request_resources(request.request_id)
                         
     def clear_migrated_blocks_callback(self, migrated_request: MigratingRequest):
@@ -471,6 +478,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
         clear_migrated_blocks_callback: Callable[[Request], None],
         engine_on_new_step_output_callback: Callable[[int, StepOutput], None],
         engine_on_new_lifetime_event_callback: Callable[[int, LifetimeEvent, bool], None],
+        request_finish_callback: Optional[Callable[[int], None]] = None,
         profiling:bool=False
     ):
         super().__init__(
@@ -482,6 +490,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
             placement_groups,
             engine_on_new_step_output_callback,
             engine_on_new_lifetime_event_callback,
+            request_finish_callback,
             profiling=profiling
         )
         
@@ -592,12 +601,11 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
                 
             # Allocate blocks as needed
             self.block_manager.allocate_blocks_batched(batched_requests)
-
             # Check if all requests are on GPU (i.e. not swapped out)
             assert self.block_manager.is_all_requests_on_gpu(
                 batched_requests
             ), "Some requests are currently swapped out to CPU"
-
+            logger.info(f"(decoding) Forwarding with lengths {[request.generated_token_ids for request in batched_requests.requests]}")
             # push the batch into pipeline
             batched_requests.start_one_iteration(time.time())
             self.batches_in_pipeline.append(batched_requests)
@@ -634,8 +642,10 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
                     try:
                         token = self.tokenizer.decode(gen_token_id)
                     except Exception as e:
-                        print(f"(decoding) Warning: Cannot decode token with id {gen_token_id}. Error: {e}")
-                        token = ""
+                        print(f"(decode) Warning: Cannot decode token with id {gen_token_id}. Error: {e}")
+                        replacement_id = random.randint(50, 5000)
+                        print(f"(decode) Replacing with random token id: {replacement_id}")
+                        token = self.tokenizer.decode(replacement_id)
                     generated_tokens.append(token)
 
                 finished_batch = self.batches_in_pipeline[0]
@@ -656,7 +666,8 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
                             LifetimeEvent(LifetimeEventType.DecodingEnd)
                         )
                 finished_reqs = self.scheduler.pop_finished_requests()
-
+                for req in finished_reqs:
+                    self.request_finish_callback(req.request_id)
                 # free blocks for finished requests
                 self.block_manager.free_blocks_batched(finished_reqs)
                 self._remote_call_all_workers_async(
@@ -763,7 +774,6 @@ class ProfileEngine(SingleStageLLMEngine):
             logger.info(f" Forwarding with lengths {[len(request.get_input_tokens_ids()) if request.is_context_stage() else 1 for request in batched_requests.requests]}")
             # allocate blocks as needed
             self.block_manager.allocate_blocks_batched(batched_requests)
-            
             # Log down the lifetime event
             for request in batched_requests.requests:
                 if request.is_context_stage():
