@@ -162,6 +162,7 @@ class ModelConfig:
         self,
         model: str,
         tokenizer: Optional[str],
+        Moe:bool,
         tokenizer_mode: str = "auto",
         trust_remote_code: bool = False,
         dtype: str = "fp16",
@@ -169,6 +170,7 @@ class ModelConfig:
         use_dummy_weights: bool = False,
     ):
         self.model = model
+        self.Moe=Moe
         self.tokenizer = tokenizer if tokenizer else model
         self.tokenizer_mode = tokenizer_mode
         self.trust_remote_code = trust_remote_code

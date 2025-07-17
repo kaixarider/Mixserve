@@ -8,6 +8,7 @@ from typing import TypeAlias, List
 from enum import Enum
 from typing import Dict,Tuple
 import ray
+from dataclasses import dataclass
 GB = 1 << 30
 MB = 1 << 20
 
@@ -137,3 +138,16 @@ def get_logical_to_physical_map() -> Dict[int, Tuple[str, int]]:
             logical_to_physical_map[logical_id] = (node_id, i)
         gpu_count_so_far += gpu_count
     return logical_to_physical_map
+
+@dataclass
+class Prompt_struct:
+    input_length: int
+    output_length: int
+    
+    TTFT_SLO: float
+    TPOT_SLO: float
+
+    def calculate_local_length(self, engine_TTFT: float, engine_TPOT: float) -> int:
+        if engine_TTFT <= engine_TPOT:
+            return 0
+        return int((self.TPOT_SLO - engine_TPOT * self.output_length) // (engine_TTFT - engine_TPOT))

@@ -27,7 +27,7 @@ from mixserve.block_manager import BlockManager
 from mixserve.worker import ParaWorker
 from mixserve.context_stage_scheduler import ContextStageSchedConfig, ContextStageScheduler, get_context_stage_scheduler
 from mixserve.decoding_stage_scheduler import DecodingStageSchedConfig, DecodingStageScheduler, get_decoding_stage_scheduler
-from mixserve.profile_scheduler import ProfileFCFSScheduler,get_profile_stage_scheduler
+
 
 logger = init_logger(__name__)
 
@@ -74,7 +74,7 @@ class SingleStageLLMEngine(ABC):
     This class is the base class for ContextStageLLMEngine and DecodingStageLLMEngine.
     """
     @abstractmethod
-    def _get_scheduler(self) -> ContextStageScheduler | DecodingStageScheduler|ProfileFCFSScheduler:
+    def _get_scheduler(self) :
         raise NotImplementedError()
     
     def _free_request_resources(self, request_id: int) -> None:
@@ -146,7 +146,7 @@ class SingleStageLLMEngine(ABC):
             self._remote_call_all_workers_async,
         )
         
-        self.scheduler: ContextStageScheduler | DecodingStageScheduler|ProfileFCFSScheduler = self._get_scheduler()
+        self.scheduler= self._get_scheduler()
         logger.info(f"Scheduler: {self.scheduler}")
         logger.info(f"Block manager: {self.block_manager}")
    
@@ -431,7 +431,8 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                     elif not request.is_finished and request.get_computed_tokens()!=0:
                         continue
                     else:
-                        self.request_finish_callback(request.request_id)
+                        if self.request_finish_callback:
+                            self.request_finish_callback(request.request_id)
                         self._free_request_resources(request.request_id)
                         
     def clear_migrated_blocks_callback(self, migrated_request: MigratingRequest):
@@ -605,7 +606,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
             assert self.block_manager.is_all_requests_on_gpu(
                 batched_requests
             ), "Some requests are currently swapped out to CPU"
-            logger.info(f"(decoding) Forwarding with lengths {[request.generated_token_ids for request in batched_requests.requests]}")
+            
             # push the batch into pipeline
             batched_requests.start_one_iteration(time.time())
             self.batches_in_pipeline.append(batched_requests)
@@ -667,7 +668,8 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
                         )
                 finished_reqs = self.scheduler.pop_finished_requests()
                 for req in finished_reqs:
-                    self.request_finish_callback(req.request_id)
+                    if self. request_finish_callback is not None:
+                        self.request_finish_callback(req.request_id)
                 # free blocks for finished requests
                 self.block_manager.free_blocks_batched(finished_reqs)
                 self._remote_call_all_workers_async(
@@ -707,170 +709,3 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
         self.block_manager.print_block_usage()
         self.scheduler.print_status()
 
-class ProfileEngine(SingleStageLLMEngine):
-    def _get_scheduler(self) -> ProfileFCFSScheduler:
-        return get_profile_stage_scheduler(
-            self.sched_config,
-            self.parallel_config,
-            self.block_manager
-        )
-    
-    def __init__(
-        self,
-        model_config: ModelConfig,
-        parallel_config: ParallelConfig,
-        cache_config: CacheConfig,
-        sched_config: ContextStageSchedConfig,
-        placement_groups: List[PlacementGroup],
-        engine_on_new_step_output_callback: Callable[[int, StepOutput], None],
-        engine_on_new_lifetime_event_callback: Callable[[int, LifetimeEvent, bool], None],
-        profilng:bool=True
-    ):
-        super().__init__(
-            None,
-            model_config,
-            parallel_config,
-            cache_config,
-            sched_config,
-            placement_groups,
-            engine_on_new_step_output_callback,
-            engine_on_new_lifetime_event_callback,
-            profiling=profilng
-        )
-        
-        # All the batchedrequests that are pushed into the pipeline
-        # Note: len(batched_in_pipeline) <= pp_size and batches are appended in FIFO
-        self.batches_in_pipeline: List[BatchedRequests] = []
-        self.batches_ret_futures = []
-        
-    
-    def add_request(self, request: Request):
-        self.scheduler.add_request(request)
-    
-    def _free_request_resources(self, request_id: int):
-        super()._free_request_resources(request_id)
-
-    async def _step(self):
-        """
-        Run one step of inference on the batch of requests chosen by the scheduler.
-        
-        Note: if pipeline parallelism is used, one step only kicks one stage of execution,
-        and each request needs #pp steps in total to generate one token.
-        
-        Note2. Pipeline parallel is not tested yet
-        """
-        # pick next batch from scheduler
-        
-        batched_requests = self.scheduler.get_next_batch_and_pop()
-        
-        if len(batched_requests) == 0:
-            # Two cases may cause len(batched_requests) == 0:
-            # 1. No request in the waiting queue
-            # 2. No enough free blocks (e.g. the decoding stage is too slow)
-            self.batches_in_pipeline.append(batched_requests)
-            self.batches_ret_futures.append(None)
-            await asyncio.sleep(SLEEP_WHEN_CONTEXT_NO_REQUEST)
-        else:
-            logger.info(f" Forwarding with lengths {[len(request.get_input_tokens_ids()) if request.is_context_stage() else 1 for request in batched_requests.requests]}")
-            # allocate blocks as needed
-            self.block_manager.allocate_blocks_batched(batched_requests)
-            # Log down the lifetime event
-            for request in batched_requests.requests:
-                if request.is_context_stage():
-                    self.engine_on_new_lifetime_event_callback(
-                        request.request_id,
-                        LifetimeEvent(LifetimeEventType.ContextBegin)
-                    )
-                else:
-                    self.engine_on_new_lifetime_event_callback(
-                        request.request_id,
-                        LifetimeEvent(LifetimeEventType.DecodingBegin)
-                    )
-            # push the batch into pipeline
-            batched_requests.start_one_iteration(time.time())
-            self.batches_in_pipeline.append(batched_requests)
-
-            
-            remote_calls = self._remote_call_all_workers_async(
-                "step",
-                batched_requests.get_request_ids(),
-                batched_requests.get_input_tokens_batched(),
-                batched_requests.get_first_token_indexes(),
-                self.block_manager.get_partial_block_table(
-                    batched_requests.get_request_ids()
-                ),
-                batched_requests.get_original_input_tokens()
-            )
-        
-            pp_size = self.parallel_config.pipeline_parallel_size
-            tp_size = self.parallel_config.tensor_parallel_size
-            # only the leader of the last stage return valid output, i.e., generated tokens ids
-            self.batches_ret_futures.append(remote_calls[(pp_size - 1) * tp_size])
-
-        if len(self.batches_in_pipeline) == self.parallel_config.pipeline_parallel_size:
-            # if the pipeline is full, block until the earliest batch returns
-            # if pipeline parallelism is not used, i.e., pp = 1, this should always be true
-            if self.batches_ret_futures[0] is None:
-                # No request in the batch
-                self.batches_in_pipeline.pop(0)
-                self.batches_ret_futures.pop(0)
-            else:
-                generated_tokens_ids = await self.batches_ret_futures[0]
-                    
-                end_time = time.time()
-                generated_tokens = []
-                for gen_token_id in generated_tokens_ids:
-                    try:
-                        token = self.tokenizer.decode(gen_token_id)
-                    except Exception as e:
-                        print(f" Warning: Cannot decode token with id {gen_token_id}. Error: {e}")
-                        token = ""
-                    generated_tokens.append(token)
-
-                finished_batch = self.batches_in_pipeline[0]
-                finished_batch.finish_one_iteration(
-                    generated_tokens, generated_tokens_ids, end_time
-                )
-                
-                self.scheduler.on_finish_requests(finished_batch)
-                
-                for request, new_token, new_token_id in zip(
-                    finished_batch.requests, generated_tokens, generated_tokens_ids
-                ):
-                    step_output = StepOutput(request, new_token, new_token_id)
-                    
-                    self.engine_on_new_lifetime_event_callback(
-                            request.request_id,
-                            LifetimeEvent(LifetimeEventType.ContextEnd)
-                        )
-                    self.engine_on_new_step_output_callback(
-                        request.request_id,
-                        step_output
-                    )
-
-                # Cannot free blocks now! The decoding stage may still need them!
-
-                self.batches_in_pipeline.pop(0)
-                self.batches_ret_futures.pop(0)
-                
-                # Inform the user that the request has finished the context stage
-                for request in finished_batch.requests:
-                    if  request.is_finished:
-                        # Push the request into the bridge queue if it is not finished
-                        self._free_request_resources(request.request_id)
-
-    async def start_event_loop(self):
-        async def event_loop1():
-            while True:
-                await self._step()
-                await asyncio.sleep(SLEEP_IN_EACH_EVENT_LOOP)
-        
-        async def event_loop2():
-            while True:
-                self.print_engine_status()
-                await asyncio.sleep(PRINT_STATUS_INTERVAL)
-
-        await asyncio.gather(event_loop1(), event_loop2())
-        
-    def print_engine_status(self):
-        self.scheduler.print_status()

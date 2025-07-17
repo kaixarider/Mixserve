@@ -259,11 +259,7 @@ class LLMEngine:
         
     async def generate(
         self,
-        prompt: Optional[str],
-        prompt_token_ids: Optional[List[str]],
-        sampling_params: SamplingParams,
-        arrival_time: Optional[float] = None,
-        request_id: Optional[int] = None
+        req:Request
     ) -> AsyncGenerator[StepOutput, None]:
         """
         generate - Generate outputs for one request
@@ -272,15 +268,7 @@ class LLMEngine:
         used in a for loop. For example, `async for output in engine.generate(...)`
         """
         assert self.engine_initialized, "Engine not initialized. Please call engine.initialize() before generating."
-        req = create_request(
-            prompt,
-            prompt_token_ids,
-            sampling_params,
-            self.request_counter,
-            self.tokenizer,
-            arrival_time,
-            request_id,
-        )
+        
         self.request_outputs[req.request_id] = asyncio.Queue()
         self.request_lifetime_events[req.request_id] = []
         

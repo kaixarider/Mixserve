@@ -18,7 +18,6 @@ from mixserve.config import (
 )
 from mixserve.lifetime import LifetimeEvent, LifetimeEventType
 from mixserve.single_stage_engine import StepOutput
-from mixserve.profile_engine import LLMProfileEngine
 from mixserve.engine import LLMEngine
 from mixserve.logger import init_logger
 from mixserve.request import Request, SamplingParams
@@ -103,129 +102,7 @@ class OfflineLLM:
 
         return asyncio.run(generate_main())
     
-class OfflineProfileLLM:
-    def __init__(
-        self,
-        model_config: ModelConfig,
-        parallel_config:ParallelConfig,
-        cache_config: CacheConfig,
-        context_sched_config: ContextStageSchedConfig
-    ):
-        self.request_outputs: Dict[int, asyncio.Queue[StepOutput]] = {}
-        
-        # request_id -> list of LifetimeEvent
-        # Created when calling self.generate()
-        # Cleared by the caller of self.generate() (i.e. the engine does not clear that)
-        # TODO: clear this automatically to avoid memory leak
-        self.request_lifetime_events: Dict[int, List[LifetimeEvent]] = {}
-        
-        self.engine = LLMProfileEngine(
-            model_config=model_config,
-            para_config=parallel_config,
-            cache_config=cache_config,
-            sched_config=context_sched_config,
-            
-        )
-        asyncio.run(self.engine.initialize())
-        
-    def _on_new_step_output_callback(self, request_id: int, step_output: StepOutput):
-        """
-        Called by self.context_engine or self.decoding_engine when a new output token
-        is generated
-        """
-        self.request_outputs[request_id].put_nowait(step_output)
-        
-    def _on_new_lifetime_event_callback(self, request_id: int, event: LifetimeEvent, dont_add_if_dup: bool = False):
-        """
-        Called by self.context_engine or self.decoding_engine when a new lifetime event
-        is generated
-        """
-        # if dont_add_if_dup == True and self.request_lifetime_events[request_id][-1].event_type == event.event_type, don't add it
-        if dont_add_if_dup and \
-            len(self.request_lifetime_events[request_id]) > 0 and \
-                self.request_lifetime_events[request_id][-1].event_type == event.event_type:
-            return
-        self.request_lifetime_events[request_id].append(event)
-    def _init_placement_groups(self,model_config:ModelConfig,para_config:ParallelConfig) -> Optional[List[PlacementGroup]]:
-        """
-        Create placement groups for all engines and all workers
-        
-        Currently we force the same layer of the context & decoding stage to be executed
-        on the same node (we call this "aligned"). This simplifies k/v cache migration.
-        """
 
-        
-        # Each placement group is responsible for `layer_per_placement_group` layers
-        layer_per_context_pp = model_config.get_num_layers(para_config)
-       
-        
-        # Each placement group contains `workers_per_placement_group` workers
-        workers_per_placement_group = para_config.tensor_parallel_size
-  
-        # There should be `num_placement_groups` placement groups in total
-        num_placement_groups = model_config.get_num_layers() // layer_per_context_pp
-        assert num_placement_groups * workers_per_placement_group == \
-            para_config.tensor_parallel_size * para_config.pipeline_parallel_size 
-        
-        # Create placement groups
-        placement_groups = []
-        for i in range(num_placement_groups):
-            placement_group = ray.util.placement_group(
-                [ { "GPU": 1 }] * workers_per_placement_group,
-                strategy="STRICT_PACK",
-            )
-            ray.get(placement_group.ready(), timeout=1000)
-            placement_groups.append(placement_group)
-        
-        return placement_groups
-
-    def generate(
-        self,
-        prompts: Optional[Union[List[str], str]] = None,
-        prompt_token_ids: Optional[List[List[int]]] = None,
-        sampling_params: Optional[Union[SamplingParams, List[SamplingParams]]] = None,
-        use_tqdm: bool = True
-    ) -> List[List[StepOutput]]:
-        if prompts is None and prompt_token_ids is None:
-            raise ValueError("prompts or prompt_token_ids must be provided")
-        if isinstance(prompts, str):
-            # Convert a single prompt to a list.
-            prompts = [prompts]
-        if prompts is not None and prompt_token_ids is not None:
-            if len(prompts) != len(prompt_token_ids):
-                raise ValueError(
-                    "The lengths of prompts and prompt_token_ids must be the same."
-                )
-
-        num_requests = len(prompts) if prompts is not None else len(prompt_token_ids)
-        if sampling_params is None:
-            sampling_params = [SamplingParams()] * num_requests
-        elif isinstance(sampling_params, SamplingParams):
-            sampling_params = [sampling_params] * num_requests
-        else:
-            assert (
-                len(sampling_params) == num_requests
-            ), f"prompts should pair with the list of sampling parameters, \
-                 but got {num_requests} prompts and {len(sampling_params)} sampling parameters"
-
-        async def deal_with_request_coroutine(req_index: int) -> List[StepOutput]:
-            prompt = prompts[req_index] if prompts is not None else None
-            token_ids = None if prompt_token_ids is None else prompt_token_ids[req_index]
-            step_outputs = []
-            async for step_output in self.engine.generate(prompt, token_ids, sampling_params[req_index]):
-                step_outputs.append(step_output)
-            return step_outputs
-        
-        async def generate_main() -> List[List[StepOutput]]:
-            request_tasks = []
-            for i in range(num_requests):
-                request_tasks.append(asyncio.create_task(deal_with_request_coroutine(i)))
-            event_loop_task = asyncio.create_task(self.engine.start_all_event_loops())
-            result = await asyncio.gather(*request_tasks)
-            event_loop_task.cancel()
-            return result
-
-        return asyncio.run(generate_main())
     
 class AsyncLLM:
     """A Large Language Model (LLM) for online inference."""
