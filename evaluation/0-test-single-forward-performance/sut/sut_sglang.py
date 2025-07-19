@@ -34,13 +34,17 @@ class sglangSUT(SystemUnderTest):
         input_ids = get_input_ids(self.worker_param.model_dir, input_param.input_len*input_param.batch_size)
         prompt_token_ids = input_ids.view(input_param.batch_size, input_param.input_len).tolist()
         sampling_params = {"temperature": 0.8, "top_p": 0.95,'ignore_eos':False,'max_new_tokens':input_param.output_len}
-        request_outputs, prefill_time_usage,decode_time_usage= self.engine.generate(
-            input_ids = prompt_token_ids,
-            sampling_params = sampling_params,
-            timing = True,
-            stream=False
-        )
+        stream_gen, get_prefill_time, get_decode_time = self.engine.generate( input_ids = prompt_token_ids, sampling_params = sampling_params,stream=True, timing=True)
+
+        request_outputs = []
+        for chunk in stream_gen:
+            request_outputs.append(chunk)
+
+        # ✅ 获取耗时
+        prefill_time = get_prefill_time()
+        decode_time = get_decode_time()
+
         predict_ids = None
-        predict_texts = [request_output['response'][0]['text'] for request_output in request_outputs]
-        return input_ids, predict_ids, predict_texts,prefill_time_usage,decode_time_usage
+        predict_texts = [request_output['text'] for request_output in request_outputs]
+        return input_ids, predict_ids, predict_texts,prefill_time,decode_time
     

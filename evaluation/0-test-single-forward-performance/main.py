@@ -10,12 +10,12 @@ import numpy as np
 
 from structs import *
 from run_test_params import run_test_params
-        
+model_dir="/home/wsy/workspace/llm/model/Llama-2-7b-hf"
 example_testing_params = [
     TestParamGroup(
         worker_param = WorkerParam(
-            model_dir="/home/wsy/workspace/llm/model/Llama-2-7b-hf",
-            model_name="/home/wsy/workspace/llm/model/Llama-2-7b-hf".rsplit('/', 1)[-1].replace('-', '_') ,
+            model_dir=model_dir,
+            model_name=model_dir.rsplit('/', 1)[-1].replace('-', '_') ,
             tp_world_size = 2,
             max_req_num = 1024,
             max_seq_len = 2048,
@@ -50,20 +50,19 @@ def get_profiling_params() -> list[TestParamGroup]:
                 )
                 for (batch_size, input_len) in [
                     (batch_size, input_len)
-                    for batch_size in [96]
-                    for input_len in [4, 8, 16, 32, 48, 64, 96, 128, 192, 256, 284, 512, 768, 1024, 1536, 2020]
+                    for batch_size in [8,16,32,64,128,192]
+                    for input_len in [4, 8, 16, 32, 48, 64, 96, 128, 192, 256, 284, 512, 768, 1024, 1536, 2048,3072]
                     if batch_size * ((input_len+15)//16*16) <= num_tokens_limit
                 ]
             ]
         )
         for (model, tp_world_size, num_tokens_limit) in [
-            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 1, 49152),
-            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 2, 98304),
-            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 4, 250000),
-            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 2, 8192),
-            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 3, 36864),
-            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 4, 65000),
-            ("/home/wsy/workspace/llm/model/Llama-2-7b-hf", 8, 40000)
+            (model_dir, 1, 49152),
+            (model_dir, 2, 98304),
+            (model_dir, 4, 250000),
+            (model_dir, 2, 8192),
+            (model_dir, 4, 65000),
+            (model_dir, 8, 40000)
         ]
     ]
 def get_testing_models(testparams:TestParamGroup|list[TestParamGroup])->list[str]:
@@ -108,9 +107,8 @@ if __name__ == "__main__":
         "mixserve-profiling": lambda : run_mixserve(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
         "vllm-example": lambda : run_vllm(example_testing_params, get_testing_models(example_testing_params),warmup_rounds=2, measure_rounds=1, skip_duplicated=False, store_into_db=False),
         "vllm-profiling": lambda : run_vllm(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
-        "sglang-example": lambda : run_sglang(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
+        "sglang-example": lambda : run_sglang(example_testing_params, get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
         "sglang-profiling": lambda : run_sglang(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
-
     }
     select_test_group = sys.argv[1]
     if select_test_group not in test_group_candidates:

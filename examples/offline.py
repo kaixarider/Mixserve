@@ -1,5 +1,5 @@
 import argparse
-from mixserve import OfflineLLM, SamplingParams,DriverEngine
+from mixserve import OfflineDriverLLM, SamplingParams,DriverEngine
 from mixserve.config import (
     ModelConfig,
     DisaggParallelConfig,
@@ -37,7 +37,8 @@ async def main():
     sampling_params = SamplingParams(
         temperature=0.8, top_p=0.95, max_tokens=64, stop=["\n"]
     )
-    llm=DriverEngine(model_config=ModelConfig(
+    
+    llm=OfflineDriverLLM(model_config=ModelConfig(
         model=args.model,
         tokenizer=None,
         Moe=False
@@ -65,16 +66,19 @@ async def main():
         max_tokens_per_batch=16384
     ))
     await llm.async_init()  
+    
     outputs = await llm.generate(
         prompts=prompts,
         sampling_params=sampling_params
     )
     await asyncio.sleep(1)
-    for prompt, step_outputs in zip(prompts, outputs):
-    # new_token_ids = [step_output.new_token_id for step_output in step_outputs]
-    # output_text = llm.tokenizer.decode(new_token_ids)
-        print(
-            f"Prompt: {prompt!r}, Generated text: {' '.join([step_output.new_token for step_output in step_outputs])} ({len(step_outputs)} tokens generated)."
-        )
+    if prompts is not None and outputs is not None:
+        for prompt, step_outputs in zip(prompts, outputs):
+        # new_token_ids = [step_output.new_token_id for step_output in step_outputs]
+        # output_text = llm.tokenizer.decode(new_token_ids)
+            print(
+                f"Prompt: {prompt!r}, Generated text: {' '.join([step_output.new_token for step_output in step_outputs])} ({len(step_outputs)} tokens generated)."
+            )
+        
 if __name__ == "__main__":
     asyncio.run(main())

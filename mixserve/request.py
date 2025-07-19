@@ -191,7 +191,8 @@ class Request:
         self.is_finished = False
         self.is_running = False
 
-        self.process_time = 0.0
+        self.prefill_time = 0.0
+        self.decode_time=0.0
         self.last_step_time = 0.0
 
         self.priority = priority
@@ -200,6 +201,9 @@ class Request:
         self.prefill_token_this_iteration=0#record the number of tokens to be prefilled this iteration
         # mix_function
         self.local_token=2
+        
+        #SLO
+        self.decode_time:float=0
     def get_priority(self) -> int:
         return self.priority
     
@@ -279,14 +283,18 @@ class Request:
             else self.get_input_len() + self.get_output_len() - 1
         )
     
-    def get_process_time(self) -> float:
-        return self.process_time
+    def get_process_time(self) -> Tuple[float,float]:
+        return self.prefill_time,self.decode_time
 
     def reset_process_time(self) -> None:
-        self.process_time = 0.0
+        self.prefill_time=0.0
+        self.decode_time=0.0
 
     def add_process_time(self, running_time: float) -> None:
-        self.process_time += running_time
+        if len(self.generated_token_ids)==0 or len(self.generated_token_ids)==1:
+            self.prefill_time+=running_time
+        else:
+            self.decode_time+=running_time
 
     def get_kvcache_slots(self) -> float:
         """The number of kvcache slots needed for the request.
@@ -379,12 +387,12 @@ class BatchedRequests:
             self.requests, generated_tokens, generated_tokens_ids
         ):
             request.last_step_time = end_time
-            request.add_process_time(end_time - self.start_time)
             if request.is_context_stage():
                 request.computed_tokens+=request.prefill_token_this_iteration
                 request.prefill_token_this_iteration=0
             if request.get_uncomputed_len()==0:
                 request.add_generated_token(generated_token, generated_token_id)
+            request.add_process_time(end_time - self.start_time)
         self.start_time = None
         self.is_running = False
 

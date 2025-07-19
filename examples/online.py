@@ -5,11 +5,17 @@ import asyncio
 import json
 
 prompts = [
-    "To be or not to be"*50,
-    "One two three four five"*100,
-    "A shoulder for the past, let out the"*20,
-    "Life blooms like a flower, far"*10,
-    "Genshin Impact is"*5
+    "To be or not to be",
+    "One two three four five",
+    "A shoulder for the past, let out the",
+    "Life blooms like a flower, far",
+    "Genshin Impact is",
+    "Long time ago in a galaxy far far away",
+    "To be or not to be",
+    "One two three four five",
+    "A shoulder for the past, let out the",
+    "Life blooms like a flower, far",
+    "Genshin Impact is"
 ]
 
 async def main(args: argparse.Namespace):
@@ -49,7 +55,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--port",
         type=str,
-        default="8000"
+        default="8500"
     )
 
     asyncio.run(main(parser.parse_args()))

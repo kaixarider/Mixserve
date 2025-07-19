@@ -15,7 +15,7 @@ if not os.path.exists(LIB_PATH):
 
 torch.ops.load_library(LIB_PATH)
 
-from mixserve.llm import OfflineLLM
+from mixserve.llm import OfflineDriverLLM,AsyncDriverLLM
 from mixserve.request import SamplingParams
 
 from mixserve.driverengine import DriverEngine

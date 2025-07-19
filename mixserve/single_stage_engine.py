@@ -594,6 +594,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
         else:
             # Log down the lifetime event
             for request in batched_requests.requests:
+                
                 self.engine_on_new_lifetime_event_callback(
                     request.request_id,
                     LifetimeEvent(LifetimeEventType.DecodingBegin),
@@ -666,6 +667,8 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
                             request.request_id,
                             LifetimeEvent(LifetimeEventType.DecodingEnd)
                         )
+                        #logger.info(request.decode_time)
+                        #logger.info(request.prefill_time)
                 finished_reqs = self.scheduler.pop_finished_requests()
                 for req in finished_reqs:
                     if self. request_finish_callback is not None:
