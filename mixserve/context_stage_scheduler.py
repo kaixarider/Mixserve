@@ -133,6 +133,7 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
     def schedule_chunked_prefill(self)->BatchedRequests:
         next_batch=BatchedRequests()
         def _check_add_decode(req:Request)->bool:
+            #To ensure TPOT,decode should be scheduled first
             assert len(req.generated_token_ids)!=0,'only schedule decode requests!'
             return (#Limit 1.batch size
                 len(next_batch)<self.sched_config.max_batch_size 
@@ -191,10 +192,12 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
             request = (copy.deepcopy(self.waiting_queue[0]))
             if _check_add_prefill(request):
                 if (next_batch.get_num_current_input_tokens()+request.get_uncomputed_len()<=self.sched_config.chunk_size):
+                    #if the whole sentence can be added,then add it
                     request.set_to_be_prefilled_tokens(request.get_uncomputed_len())
                     next_batch.add_request(request)
                     self.waiting_queue.pop(0)
                 else:
+                    #if only part of it can be prefilled,truncate it,record computed tokens
                     num_to_be_computed_tokens=self.sched_config.chunk_size-next_batch.get_num_current_input_tokens()          
                     self.waiting_queue[0].add_computed_tokens(num_to_be_computed_tokens)
                     request.set_to_be_prefilled_tokens(num_to_be_computed_tokens)

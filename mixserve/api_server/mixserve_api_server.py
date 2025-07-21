@@ -1,7 +1,6 @@
 """
 Usage example:
-
-python -m mixserve.api_server.mixserve_api_server --host 0.0.0.0 --port 8500 --model /home/wsy/workspace/llm/model/Llama-2-7b-hf --context-tensor-parallel-size 1  --context-pipeline-parallel-size 1 --decoding-tensor-parallel-size 1  --decoding-pipeline-parallel-size 1  --block-size 16  --max-num-blocks-per-req 128   --gpu-memory-utilization 0.95    --swap-space 16 --context-sched-policy fcfs    --context-max-batch-size 128 --context-max-tokens-per-batch 8192    --decoding-sched-policy fcfs --decoding-max-batch-size 1024    --decoding-max-tokens-per-batch 65536
+python -m mixserve.api_server.mixserve_api_server --host 0.0.0.0 --port 8500 --model /home/wsy/workspace/llm/model/Llama-2-13b-hf --context-tensor-parallel-size 1  --context-pipeline-parallel-size 1 --decoding-tensor-parallel-size 1  --decoding-pipeline-parallel-size 1  --block-size 16  --max-num-blocks-per-req 128   --gpu-memory-utilization 0.95    --swap-space 16 --context-sched-policy fcfs    --context-max-batch-size 128 --context-max-tokens-per-batch 8192    --decoding-sched-policy fcfs --decoding-max-batch-size 1024    --decoding-max-tokens-per-batch 65536
 """
 import random
 import argparse

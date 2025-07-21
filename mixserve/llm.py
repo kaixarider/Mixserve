@@ -78,6 +78,7 @@ class AsyncDriverLLM:
             cache_config=cache_config,
             context_sched_config=context_sched_config,
             decoding_sched_config=decoding_sched_config,
+            profile_first=False
         )
         self.request_counter=Counter()
         asyncio.run(self.driver.async_init())

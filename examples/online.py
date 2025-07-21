@@ -3,7 +3,9 @@ import argparse
 import aiohttp
 import asyncio
 import json
-
+'''
+start online serving with mixserve/api_server/mixserve_api_server.py
+'''
 prompts = [
     "To be or not to be",
     "One two three four five",

@@ -1,19 +1,12 @@
-from typing import Dict,List,Optional,Tuple,Union
-
+from typing import List,Optional,Tuple,Union
 from dataclasses import dataclass
-
-import numpy as np
 import argparse
-import torch
-import copy
-from transformers import AutoTokenizer
 import os
-import pandas as pd
-from sklearn.preprocessing import PolynomialFeatures
-import sqlite3
 import asyncio
-import ray
+import glob
 from importlib.resources import files
+
+
 from mixserve.profiler import Profiler
 from mixserve.request import SamplingParams
 from mixserve.utils import  get_logical_to_physical_map,Counter,Prompt_struct
@@ -66,6 +59,14 @@ class DriverEngine:
         self.profile_first=profile_first
     async def async_init(self):
         if self.profile_first:
+            '''delete previous data'''
+            package_root = files('mixserve')
+            db_path=os.path.join(package_root,'benchdb')
+            files = glob.glob(os.path.join(db_path, "*"))
+            for f in files:
+                if os.path.isfile(f):
+                    os.remove(f)
+            '''start to profile'''
             self._init_profilers()
             await self.profile_all()
 

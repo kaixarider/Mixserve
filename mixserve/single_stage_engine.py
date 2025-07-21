@@ -419,11 +419,13 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                 #for chunked prefill
                 for request in finished_batch.requests:
                     if not request.is_finished and request.get_uncomputed_len()!=0:
+                        #if request is truncated,continue (original request is kept in waiting queue)
                         continue
                     elif not request.is_finished and request.get_uncomputed_len()==0 and request.local_token>len(request.generated_token_ids):
+                        #if the request still can be decode locally,add it to the running queue
                         self.scheduler.running_queue.append(request)  
                     elif not request.is_finished:
-                        # Push the request into the bridge queue if it is not finished
+                        # When needs migration,push the request into the bridge queue if it is not finished
                         migrating_req = MigratingRequest(
                             request,
                             self.block_manager.get_block_table(request.request_id),
