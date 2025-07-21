@@ -25,13 +25,12 @@ async def main():
 
     # Create a sampling params object.
     sampling_params = SamplingParams(
-        temperature=0.8, top_p=0.95, max_tokens=64, stop=["\n"]
+        temperature=0.8, top_p=0.95, max_tokens=5, stop=["\n"]
     )
     
     llm=OfflineDriverLLM(model_config=ModelConfig(
         model=args.model,
-        tokenizer=None,
-        Moe=False
+        tokenizer=None
     ),disagg_parallel_config=DisaggParallelConfig(
         context=ParallelConfig(
             tensor_parallel_size=1,
@@ -67,8 +66,9 @@ async def main():
         # new_token_ids = [step_output.new_token_id for step_output in step_outputs]
         # output_text = llm.tokenizer.decode(new_token_ids)
             print(
-                f"Prompt: {prompt!r}, Generated text: {' '.join([step_output.new_token for step_output in step_outputs])} ({len(step_outputs)} tokens generated)."
+                f"Prompt: {prompt!r}, Generated text: {' '.join([step_output.new_token for step_output in step_outputs])} ({len(step_outputs)} tokens generated).\
+                    prefill duration is {[step_output.prefill_time for step_output in step_outputs]},decode duration is {[step_output.decode_time for step_output in step_outputs]}"
             )
-        
+
 if __name__ == "__main__":
     asyncio.run(main())

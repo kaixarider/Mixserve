@@ -2,9 +2,9 @@ from typing import Optional, List
 
 import torch
 from transformers import AutoConfig
-
+import os
 from mixserve.utils import GB
-
+import json
 
 class CacheConfig:
     """Configuration for the key-value cache.
@@ -162,7 +162,6 @@ class ModelConfig:
         self,
         model: str,
         tokenizer: Optional[str],
-        Moe:bool,
         tokenizer_mode: str = "auto",
         trust_remote_code: bool = False,
         dtype: str = "fp16",
@@ -170,7 +169,7 @@ class ModelConfig:
         use_dummy_weights: bool = False,
     ):
         self.model = model
-        self.Moe=Moe
+        self._infer_moe_from_config()
         self.tokenizer = tokenizer if tokenizer else model
         self.tokenizer_mode = tokenizer_mode
         self.trust_remote_code = trust_remote_code
@@ -179,7 +178,22 @@ class ModelConfig:
         self._verify_args()
         self.hf_config = self._get_hf_config()
         self.use_dummy_weights = use_dummy_weights
+        
+    def _infer_moe_from_config(self) -> None:
+        config_path = os.path.join(self.model, "config.json")
+        if os.path.isfile(config_path):
+            try:
+                with open(config_path, "r") as f:
+                    config = json.load(f)
+                model_type = config.get("model_type", "").lower()
+                if "moe" in model_type:
+                    self.Moe=True
+                else:
+                    self.Moe=False
+            except Exception as e:
+                print(f"[Warning] Failed to read config.json: {e}")
 
+    
     def _verify_args(self):
         assert self.dtype in [
             "fp16",

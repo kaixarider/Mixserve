@@ -92,8 +92,7 @@ class AsyncDriverLLM:
                 tokenizer=args.tokenizer,
                 trust_remote_code=args.trust_remote_code,
                 seed=args.seed,
-                use_dummy_weights=args.use_dummy_weights,
-                Moe=False
+                use_dummy_weights=args.use_dummy_weights
             ),
             disagg_parallel_config=DisaggParallelConfig(
                 context=ParallelConfig(
@@ -126,7 +125,10 @@ class AsyncDriverLLM:
         )
     async def start_event_loop(self):
         await self.driver.engine.start_all_event_loops()
-
+        
+    def get_and_pop_request_lifetime_events(self, request_id: str):
+        return self.driver.engine.request_lifetime_events.pop(request_id)
+    
     async def generate(
         self,
         request_id: int,
@@ -166,7 +168,7 @@ class AsyncDriverLLM:
         if len(requests)!=0:
             TPOT_on_engine=self.driver.tpot_predictor.predict_TPOT(self.driver.decode_instance,requests)
         else:
-            TPOT_on_engine=0.001
+            TPOT_on_engine=0.05
         SLO_information=self.driver.prompts[req.request_id]
         req.local_token=SLO_information.calculate_local_length(TTFT_on_prefill,TPOT_on_engine)
         print(f"the local token of req {req.request_id} is {req.local_token}")

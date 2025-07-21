@@ -3,6 +3,10 @@ import torch
 import ray
 from transformers import AutoTokenizer
 from typing import Optional
+import asyncio
+import sys
+import numpy as np
+
 from mixserve.config import (
     ModelConfig,
     DisaggParallelConfig,
@@ -15,9 +19,7 @@ from mixserve.models import get_model_op
 from mixserve.utils import get_gpu_memory, set_random_seed, GB, MB
 from mixserve.downloader import download_and_convert_weights
 from mixserve import OfflineDriverLLM,SamplingParams
-import argparse
-import asyncio
-import sys
+
 sys.path.append("..")	# Add the parent directory to the system path so that we can import structs.py
 from structs import *
 from .abstract_sut import SystemUnderTest, get_input_ids
@@ -36,8 +38,7 @@ class mixserveSUT(SystemUnderTest):
             max_num_tokens = max(max_num_tokens, cur_num_tokens)
         self.engine=OfflineDriverLLM(model_config=ModelConfig(
         model=worker_param.model_dir,
-        tokenizer=None,
-        Moe=False
+        tokenizer=None
          ),disagg_parallel_config=DisaggParallelConfig(
         context=ParallelConfig(
             tensor_parallel_size=worker_param.tp_world_size,
@@ -77,10 +78,12 @@ class mixserveSUT(SystemUnderTest):
         temperature=0.8, top_p=0.95, max_tokens=input_param.output_len, ignore_eos=True
         )
         
-        outputs =  await self.engine.generate(
+        outputs=  await self.engine.generate(
         prompt_token_ids=prompt_token_ids,
         sampling_params=sampling_params
         )
+        prefill_time=0
+        decode_time=[]
         if prompt_token_ids is not None and outputs is not None:
             predict_ids = []
             predict_texts = []
@@ -88,12 +91,12 @@ class mixserveSUT(SystemUnderTest):
             for  step_outputs in outputs:
                 ids = [step_output.new_token_id for step_output in step_outputs]
                 texts = [step_output.new_token for step_output in step_outputs]
-                
+                prefill_time=np.sum(step_outputs[0].prefill_time)
+                decode_time=[step_output.decode_time for step_output in step_outputs]
                 predict_ids.append(ids)
                 predict_texts.append(texts)
 
-        prefill_time=0.1
-        decode_time=0.1
+        
         return input_ids, predict_ids, predict_texts,prefill_time,decode_time
     
     def inference(

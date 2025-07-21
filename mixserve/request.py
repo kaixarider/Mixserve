@@ -203,7 +203,7 @@ class Request:
         self.local_token=2
         
         #SLO
-        self.decode_time:float=0
+        self.duration=0.0
     def get_priority(self) -> int:
         return self.priority
     
@@ -291,6 +291,7 @@ class Request:
         self.decode_time=0.0
 
     def add_process_time(self, running_time: float) -> None:
+        self.duration=running_time
         if len(self.generated_token_ids)==0 or len(self.generated_token_ids)==1:
             self.prefill_time+=running_time
         else:

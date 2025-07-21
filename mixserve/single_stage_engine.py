@@ -50,14 +50,16 @@ class StepOutput:
     It contains the information of corresponding request and the generated tokens until this step.
     """
 
-    def __init__(self, request: Request, new_token: str, new_token_id: int):
+    def __init__(self, request: Request, new_token: str, new_token_id: int,prefill_time:float=0,decode_time:float=0):
         self.request = request
         self.request_id = request.request_id
         self.prompt = request.prompt
         self.new_token = new_token
         self.new_token_id = new_token_id
         self.is_finished = request.is_finished
-
+        self.prefill_time=prefill_time
+        self.decode_time=decode_time
+    
     def __repr__(self) -> str:
         return (
             f"StepOutput(request_id={self.request_id}, "
@@ -399,7 +401,10 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                 for request, new_token, new_token_id in zip(
                     finished_batch.requests, generated_tokens, generated_tokens_ids
                 ):
-                    step_output = StepOutput(request, new_token, new_token_id)
+                    if len(request.generated_token_ids)==1 or len(request.generated_token_ids)==0:
+                        step_output = StepOutput(request, new_token, new_token_id,prefill_time=request.duration*1000,decode_time=0)
+                    else:
+                        step_output = StepOutput(request, new_token, new_token_id,prefill_time=0,decode_time=request.duration)
                     if request.get_uncomputed_len()==0:
                         self.engine_on_new_lifetime_event_callback(
                             request.request_id,
@@ -662,7 +667,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
                 ):
                     self.engine_on_new_step_output_callback(
                         request.request_id,
-                        StepOutput(request, new_token, new_token_id)
+                        StepOutput(request, new_token, new_token_id,prefill_time=0,decode_time=request.duration*1000)
                     )
                     if request.is_finished:
                         self.engine_on_new_lifetime_event_callback(
