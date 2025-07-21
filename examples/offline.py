@@ -16,10 +16,10 @@ args = parser.parse_args()
 
 async def main():
     prompts = [
-   "To be or not to be"*300,
-    "One two three four five"*100,
-    "A shoulder for the past, let out the"*300,
-    "Life blooms like a flower, far"*200,
+   "To be or not to be",
+    "One two three four five",
+    "A shoulder for the past, let out the",
+    "Life blooms like a flower, far",
     "Genshin Impact is"
     ]
 

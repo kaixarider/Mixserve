@@ -424,7 +424,6 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                         self.scheduler.running_queue.append(request)  
                     elif not request.is_finished:
                         # Push the request into the bridge queue if it is not finished
-                        print(f"(context engine)req {request.request_id} has {len(self.block_manager.get_block_table(request.request_id))} blocks")
                         migrating_req = MigratingRequest(
                             request,
                             self.block_manager.get_block_table(request.request_id),
@@ -552,7 +551,6 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
         migrating_req.req.generated_token_ids = generated_token_ids_bkup
         
         target_block_indexes = self.block_manager.get_block_table(migrating_req.req.request_id)
-        print(f"request id is {migrating_req.req.request_id},the target_block_indexes is {len(target_block_indexes)},migrating req is {len(migrating_req.block_indexes)}")
         assert len(target_block_indexes) == len(migrating_req.block_indexes)
         
         # Transfer the blocks
