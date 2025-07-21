@@ -418,18 +418,19 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                 
                 #for chunked prefill
                 for request in finished_batch.requests:
-                    if not request.is_finished and request.local_token<=len(request.generated_token_ids):
+                    if not request.is_finished and request.get_uncomputed_len()!=0:
+                        continue
+                    elif not request.is_finished and request.get_uncomputed_len()==0 and request.local_token>len(request.generated_token_ids):
+                        self.scheduler.running_queue.append(request)  
+                    elif not request.is_finished:
                         # Push the request into the bridge queue if it is not finished
+                        print(f"(context engine)req {request.request_id} has {len(self.block_manager.get_block_table(request.request_id))} blocks")
                         migrating_req = MigratingRequest(
                             request,
                             self.block_manager.get_block_table(request.request_id),
                             self.parallel_config,
                         )
-                        self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded
-                    elif not request.is_finished and request.get_uncomputed_len()==0:
-                        self.scheduler.running_queue.append(request)
-                    elif not request.is_finished and request.get_computed_tokens()!=0:
-                        continue
+                        self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded   
                     else:
                         if self.request_finish_callback:
                             self.request_finish_callback(request.request_id)
@@ -551,6 +552,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
         migrating_req.req.generated_token_ids = generated_token_ids_bkup
         
         target_block_indexes = self.block_manager.get_block_table(migrating_req.req.request_id)
+        print(f"request id is {migrating_req.req.request_id},the target_block_indexes is {len(target_block_indexes)},migrating req is {len(migrating_req.block_indexes)}")
         assert len(target_block_indexes) == len(migrating_req.block_indexes)
         
         # Transfer the blocks

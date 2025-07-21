@@ -95,7 +95,7 @@ class DriverEngine:
             False
         )
         await self.engine.initialize()
-
+        self._event_loop_task = asyncio.create_task(self.engine.start_all_event_loops())
         
         
     def _init_profilers(self):
@@ -107,6 +107,13 @@ class DriverEngine:
                 decode_profile_config=self.decoding_sched_config
             )
         
+    async def shutdown(self):
+        if self._event_loop_task:
+            self._event_loop_task.cancel()
+            try:
+                await self._event_loop_task
+            except asyncio.CancelledError:
+                pass
     async def profile_all(self):
         await self.profiler.profile()
         self.profiler_initialized=True
@@ -206,9 +213,8 @@ class DriverEngine:
             request_tasks = []
             for i in range(num_requests):
                 request_tasks.append(asyncio.create_task(deal_with_request_coroutine(i)))
-            event_loop_task = asyncio.create_task(self.engine.start_all_event_loops())
             result = await asyncio.gather(*request_tasks)
-            event_loop_task.cancel()
+
             return result
 
         return await generate_main()

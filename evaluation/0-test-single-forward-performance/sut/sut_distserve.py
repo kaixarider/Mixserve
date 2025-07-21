@@ -9,8 +9,8 @@ from distserve.utils import get_gpu_memory, set_random_seed, GB, MB
 from distserve.downloader import download_and_convert_weights
 import sys
 sys.path.append("..")	# Add the parent directory to the system path so that we can import structs.py
-from ..structs import *
-from abstract_sut import SystemUnderTest, get_input_ids
+from structs import *
+from .abstract_sut import SystemUnderTest, get_input_ids
 
 BLOCK_SIZE = 16
 

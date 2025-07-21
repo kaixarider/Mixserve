@@ -281,10 +281,10 @@ class ParaWorker:
                 self.swap_event_table[request_id].wait(torch.cuda.current_stream())
                 self.swap_event_table.pop(request_id, None)
         self.blocked_swapping_time += time.time() - start
-
         start = time.time()
         # print(f"Worker {self.stage}.#{self.worker_id} Step begin")
         # run forward
+        
         generated_tokens_ids = self.model.forward(
             input_tokens_batched,
             first_token_indexes,

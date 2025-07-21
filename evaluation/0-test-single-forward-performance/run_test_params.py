@@ -65,10 +65,11 @@ def run_test_params(
             avg_decoding_time_usage = np.median(decoding_time_usages)
             prefill_time_stddev = np.std(prefill_time_usages)
             decoding_time_stddev = np.std(decoding_time_usages)
-
+            generation_throuput=np.sum(predict_ids)/avg_decoding_time_usage
             print(f"Pred output[0]: {predict_texts[0]}")
             print(f"Prefill time usage: avg {avg_prefill_time_usage}, stddev {prefill_time_stddev}")
             print(f"Decoding time usage: avg {avg_decoding_time_usage}, stddev {decoding_time_stddev}")
+            print(f"generation throughput is {generation_throuput}")
             # print(f"Prefill time usages: {prefill_time_usages}")
             # print(f"Decoding time usages: {decoding_time_usages}")
             if store_into_db:
@@ -78,7 +79,8 @@ def run_test_params(
                     avg_prefill_time_usage,
                     avg_decoding_time_usage,
                     prefill_time_stddev,
-                    decoding_time_stddev
+                    decoding_time_stddev,
+                    generation_throuput
                 )
             num_finished_params += 1
         del sut

@@ -146,7 +146,6 @@ class BlockManager:
                 self.block_table[request.request_id] += self._get_free_blocks(
                     num_blocks_needed - num_blocks_cur, BlockLocation.GPU
                 )
-
     def allocate_blocks_batched(self, batch_requests: BatchedRequests):
         """Allocate blocks for a batch of requests"""
         for request in batch_requests.requests:

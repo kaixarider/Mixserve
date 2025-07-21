@@ -5,27 +5,28 @@ execute different frames in different environment
 import sys, os, math
 import random
 import torch
-
+import asyncio
 import numpy as np
 
 from structs import *
 from run_test_params import run_test_params
-model_dir="/home/wsy/workspace/llm/model/Llama-2-7b-hf"
+from run_test_params_async import run_test_params_async
+model_dir="/home/wsy/workspace/llm/model/Llama-2-13b-hf"
 example_testing_params = [
     TestParamGroup(
         worker_param = WorkerParam(
             model_dir=model_dir,
             model_name=model_dir.rsplit('/', 1)[-1].replace('-', '_') ,
-            tp_world_size = 2,
+            tp_world_size = 1,
             max_req_num = 1024,
             max_seq_len = 2048,
             use_dummy_weights = True
         ),
         input_params = [
             InputParam(
-                batch_size = 1,
-                input_len = 2000,
-                output_len = 16,
+                batch_size = 2,
+                input_len = 10,
+                output_len = 4,
             )
         ]
     )
@@ -46,7 +47,7 @@ def get_profiling_params() -> list[TestParamGroup]:
                 InputParam(
                     batch_size = batch_size,
                     input_len = input_len,
-                    output_len = 16
+                    output_len = 5
                 )
                 for (batch_size, input_len) in [
                     (batch_size, input_len)
@@ -87,7 +88,7 @@ def run_mixserve(test_params: list[TestParamGroup],testing_models:list[str], **k
     import ray
     from sut.sut_mixserve import mixserveSUT
     ray.init(ignore_reinit_error=True)
-    run_test_params(mixserveSUT,'db-identical-req-mixserve.sqlite',testing_models,test_params,**kwargs)
+    asyncio.run(run_test_params_async(mixserveSUT,'db-identical-req-mixserve.sqlite',testing_models,test_params,**kwargs))
 
 def run_sglang(test_params: list[TestParamGroup],testing_models, **kwargs):
     from sut.sut_sglang import sglangSUT
@@ -109,6 +110,8 @@ if __name__ == "__main__":
         "vllm-profiling": lambda : run_vllm(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
         "sglang-example": lambda : run_sglang(example_testing_params, get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
         "sglang-profiling": lambda : run_sglang(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
+        "distserve-example": lambda : run_distserve(example_testing_params, get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
+        "distserve-profiling": lambda : run_distserve(get_profiling_params(), get_testing_models(get_profiling_params()),warmup_rounds=2, measure_rounds=3),
     }
     select_test_group = sys.argv[1]
     if select_test_group not in test_group_candidates:

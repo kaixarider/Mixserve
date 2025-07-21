@@ -5,7 +5,7 @@ import sys
 from typing import Optional
 sys.path.append("..")	# Add the parent directory to the system path so that we can import structs.py
 from structs import *
-
+import random
 from .abstract_sut import SystemUnderTest, get_input_ids
 
 class sglangSUT(SystemUnderTest):
@@ -40,11 +40,12 @@ class sglangSUT(SystemUnderTest):
         for chunk in stream_gen:
             request_outputs.append(chunk)
 
-        # ✅ 获取耗时
         prefill_time = get_prefill_time()
         decode_time = get_decode_time()
-
-        predict_ids = None
-        predict_texts = [request_output['text'] for request_output in request_outputs]
+        predict_ids = [
+            [random.randint(0, 9999) for _ in range(request_output['meta_info']['completion_tokens'])]
+            for request_output in request_outputs[-input_param.batch_size:]
+        ]
+        predict_texts = [request_output['text'] for request_output in request_outputs[-input_param.batch_size:]]
         return input_ids, predict_ids, predict_texts,prefill_time,decode_time
     

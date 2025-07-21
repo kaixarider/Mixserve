@@ -28,8 +28,8 @@ class Recorder:
                 avg_prefill_time_usage REAL,
                 avg_decoding_time_usage REAL,
                 prefill_time_stddev REAL,
-                decoding_time_stddev REAL
-                
+                decoding_time_stddev REAL,
+                generation_throughput REAL
             )
             """
         )
@@ -44,15 +44,17 @@ class Recorder:
                 avg_decoding_time_usage:float,
                 prefill_time_stddev:float,
                 decoding_time_stddev:float,
+            generation_throughput:float
     ):
         table_name=worker_param.model_name
         self.cur.execute(
                 f"""
-                INSERT INTO {table_name} (tp_world_size, batch_size, input_len, output_len, avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO {table_name} (tp_world_size, batch_size, input_len, output_len, avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev,generation_throughput) VALUES (?, ?, ?, ?, ?, ?, ?, ?,?)
                 """,
                 (worker_param.tp_world_size,
                  input_param.batch_size, input_param.input_len, input_param.output_len,
-                 avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev)
+                 avg_prefill_time_usage, avg_decoding_time_usage, prefill_time_stddev, decoding_time_stddev,
+                 generation_throughput)
             )
         self.conn.commit()
     

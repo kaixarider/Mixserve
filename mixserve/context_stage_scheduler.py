@@ -207,6 +207,7 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
             self._get_block_needed(req.get_input_len()+len(req.generated_token_ids))
             for req in next_batch.requests
         ])
+
         return next_batch
     
     def get_next_batch_and_pop(self) -> BatchedRequests:
@@ -262,10 +263,11 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
                 self.unaccepted_queue.append(request)
         
         self.num_on_fly_request_block -= sum([
-            self._get_block_needed(req.get_input_len()+request.local_token) if request.local_token==len(request.generated_token_ids) else 0
+            self._get_block_needed(req.get_input_len()+len(req.generated_token_ids)) if request.local_token<=len(request.generated_token_ids) else 0
             for req in batch.requests
         ])
-    
+        
+        
     def on_request_migrated(self, migrated_request: MigratingRequest):
         for i, request in enumerate(self.unaccepted_queue):
             if request.request_id == migrated_request.req.request_id:

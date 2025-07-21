@@ -11,25 +11,15 @@ from mixserve.config import (
 import asyncio
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--model', type=str, help='The model to use', default='/home/wsy/workspace/llm/model/Llama-2-7b-hf')
+parser.add_argument('--model', type=str, help='The model to use', default='/home/wsy/workspace/llm/model/Llama-2-13b-hf')
 args = parser.parse_args()
 
 async def main():
     prompts = [
-   "To be or not to be",
-    "One two three four five",
-    "A shoulder for the past, let out the",
-    "Life blooms like a flower, far",
-    "Genshin Impact is",
-    "To be or not to be",
-    "One two three four five",
-    "A shoulder for the past, let out the",
-    "Life blooms like a flower, far",
-    "Genshin Impact is",
-    "To be or not to be",
-    "One two three four five",
-    "A shoulder for the past, let out the",
-    "Life blooms like a flower, far",
+   "To be or not to be"*300,
+    "One two three four five"*100,
+    "A shoulder for the past, let out the"*300,
+    "Life blooms like a flower, far"*200,
     "Genshin Impact is"
     ]
 
@@ -64,7 +54,7 @@ async def main():
         policy="fcfs",
         max_batch_size=4,
         max_tokens_per_batch=16384
-    ))
+    ),profile_first=False)
     await llm.async_init()  
     
     outputs = await llm.generate(
