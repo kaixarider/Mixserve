@@ -55,20 +55,7 @@ class DriverEngine:
     Run with one context engine and one decode engine
     """
 
-    prefill_instance:list[list[int]]=[]
-    decode_instance:list[list[int]]=[]
-    
-    profiler: Profiler
-    
-    ttft_predictor: TTFT_predictor
-    tpot_predictor: TPOT_predictor
-    
-    prompts: Dict[int,Prompt_struct]={}
-    
-    profiler_initialized: bool = False
-    predictor_initialized: bool = False
-
-    def __init__(self, model_config:ModelConfig, disagg_parallel_config:DisaggParallelConfig, cache_config:CacheConfig, context_sched_config:ContextStageSchedConfig, decoding_sched_config:DecodingStageSchedConfig):
+    def __init__(self, model_config:ModelConfig, disagg_parallel_config:DisaggParallelConfig, cache_config:CacheConfig, context_sched_config:ContextStageSchedConfig, decoding_sched_config:DecodingStageSchedConfig,profile_first:bool):
         self.model_config = model_config
         self.disagg_parallel_config = disagg_parallel_config
         self.cache_config = cache_config
@@ -76,10 +63,11 @@ class DriverEngine:
         self.decoding_sched_config = decoding_sched_config
         self.request_counter = Counter()
         self.prompts = {}
-        
+        self.profile_first=profile_first
     async def async_init(self):
-        self._init_profilers()
-        await self.profile_all()
+        if self.profile_first:
+            self._init_profilers()
+            await self.profile_all()
 
         num_gpus_allocated = 0
         self.prefill_instance = get_gpu_topology(

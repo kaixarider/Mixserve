@@ -32,6 +32,7 @@ class OfflineDriverLLM:
         cache_config: CacheConfig,
         context_sched_config: ContextStageSchedConfig,
         decoding_sched_config: DecodingStageSchedConfig,
+        profile_first:bool,
         profiling: bool = False
     ):
         self.driver = DriverEngine(
@@ -40,6 +41,7 @@ class OfflineDriverLLM:
             cache_config=cache_config,
             context_sched_config=context_sched_config,
             decoding_sched_config=decoding_sched_config,
+            profile_first=profile_first
         )
         # Initialize asynchronously
     async def async_init(self):
