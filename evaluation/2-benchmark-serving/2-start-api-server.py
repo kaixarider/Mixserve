@@ -10,7 +10,7 @@ import multiprocessing
 from backends import BACKEND_TO_PORTS
 
 MODEL_TO_PARALLEL_PARAMS = {
-    "/home/wsy/workspace/llm/model/Llama-2-13b-hf": {
+    "/home/wsy/workspace/llm/model/Qwen3-8B": {
         "vllm": 2,
         "sglang": 2,
         "distserve": (1, 1, 1, 1),

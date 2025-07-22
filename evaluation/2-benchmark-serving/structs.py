@@ -11,9 +11,10 @@ class TestRequest:
     prompt: str
     prompt_len: int
     output_len: int
+    
 @dataclasses.dataclass
 class TraceRequest:
-    prompt_id:List[int]
+    prompt:str
     prompt_len:int
     output_len:int
     interval:float
@@ -24,20 +25,34 @@ class Dataset:
     """
  
     dataset_name: str	# "sharegpt" / "alpaca" / ...
-    reqs: List[TestRequest]
+    reqs: List[TestRequest|TraceRequest]
     
     def dump(self, output_path: str):
-        marshal.dump({
-            "dataset_name": self.dataset_name,
-            "reqs": [(req.prompt, req.prompt_len, req.output_len) for req in self.reqs]
-        }, open(output_path, "wb"))
+        if isinstance(self.reqs[0],TestRequest):
+            marshal.dump({
+                "dataset_name": self.dataset_name,
+                "reqs": [(req.prompt, req.prompt_len, req.output_len) for req in self.reqs]
+            }, open(output_path, "wb"))
+        else:
+            marshal.dump({
+                "dataset_name": self.dataset_name,
+                "reqs": [(req.prompt, req.prompt_len, req.output_len,req.interval) for req in self.reqs]
+            }, open(output_path, "wb"))
     
     @staticmethod
     def load(input_path: str):
         loaded_data = marshal.load(open(input_path, "rb"))
+        def build_request(req):
+            if len(req) == 3:
+                return TestRequest(req[0], req[1], req[2])
+            elif len(req) == 4:
+                return TraceRequest(req[0], req[1], req[2], req[3])
+            else:
+                raise ValueError(f"Invalid request format: {req}")
+        
         return Dataset(
             loaded_data["dataset_name"],
-            [TestRequest(req[0], req[1], req[2]) for req in loaded_data["reqs"]]
+            [build_request(req) for req in loaded_data["reqs"]]
         )
         
 import dataclasses

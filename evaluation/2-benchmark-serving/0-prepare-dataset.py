@@ -9,7 +9,18 @@ import pandas as pd
 import numpy as np
 from transformers import PreTrainedTokenizerBase, AutoTokenizer
 
-from structs import TestRequest, Dataset
+from structs import TestRequest, Dataset,TraceRequest
+
+TOTAL_TOKEN=2048
+def generate_random_prompt(prompt_len: int, tokenizer) -> str:
+
+    # 使用 tokenizer.vocab 获取所有 token，然后随机选取拼接
+    vocab = list(tokenizer.get_vocab().keys())
+    prompt_ids = random.choices(vocab, k=prompt_len)
+    # 有些 tokenizer 可能不能直接 decode 单个 token，需要 encode-decode roundtrip
+    ids = tokenizer.convert_tokens_to_ids(prompt_ids)
+    prompt = tokenizer.decode(ids, skip_special_tokens=True)
+    return prompt
 
 def read_dataset(
     dataset_path: str,
@@ -20,11 +31,18 @@ def read_dataset(
     """
     read_dataset: Read the given dataset and return a list of TestRequest.
     """
+    TOTAL_TOKEN=args.total_token
     if name.lower() == "sharegpt":
         # Load the dataset.
-        with open(dataset_path, "r") as f:
-            dataset = json.load(f)
         
+        dataset = []
+        with open(dataset_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    example = json.loads(line)
+                    dataset.append(example)
+            
         result: List[TestRequest] = []
         for data in tqdm.tqdm(dataset):
             num_conversations = len(data["conversations"])
@@ -49,7 +67,7 @@ def read_dataset(
             if prompt_len < 4 and output_len < 4:
                 # Prune too short sequences.
                 continue
-            if prompt_len + output_len >= 2048:
+            if prompt_len + output_len >= TOTAL_TOKEN:
                 # Prune too long sequences. (It exceeded max_positional_embedding)
                 continue
             
@@ -80,7 +98,7 @@ def read_dataset(
                     context_len = len(context_token_ids)
                     answer_len = len(answer_token_ids)
                     
-                    context_len_allowed = min(2040 - answer_len, random.randint(args.longbench_min_prompt_len, args.longbench_max_prompt_len))
+                    context_len_allowed = min(TOTAL_TOKEN - answer_len, random.randint(args.longbench_min_prompt_len, args.longbench_max_prompt_len))
                     context_token_ids = context_token_ids[:context_len_allowed]
                     
                     filtered_dataset.append(TestRequest(
@@ -91,6 +109,42 @@ def read_dataset(
                     
         # return Dataset(f"longbench-mipl-{args.longbench_min_prompt_len}-mxpl-{args.longbench_max_prompt_len}", filtered_dataset)
         return Dataset(f"longbench", filtered_dataset)
+    
+    elif name.lower()== "burstgpt":
+        
+        start_time=args.burst_gpt_start_time
+        end_time=args.burst_gpt_end_time
+        
+        files = []
+        for root, dirs, filenames in os.walk(dataset_path):
+            for filename in filenames:
+                if filename.endswith(".csv"):
+                    files.append(os.path.join(root, filename))
+        trace_list: List[TraceRequest] = []
+        for file in tqdm.tqdm(files):
+            df = pd.read_csv(file)
+
+            df = df[(df['Timestamp'] >= start_time) & (df['Timestamp'] <= end_time)]
+            df = df[df['Total tokens'] < TOTAL_TOKEN]
+
+            df = df.sort_values(by='Timestamp').reset_index(drop=True)
+
+            
+            timestamps = df['Timestamp'].tolist()
+
+            for i, row in df.iterrows():
+                prompt_len = int(row['Request tokens'])
+                output_len = int(row['Response tokens'])
+                interval = timestamps[i + 1] - row['Timestamp'] if i < len(df) - 1 else 0
+                prompt = generate_random_prompt(prompt_len, tokenizer)
+
+                trace_list.append(TraceRequest(
+                    prompt=prompt,
+                    prompt_len=prompt_len,
+                    output_len=output_len,
+                    interval=interval
+                ))       
+        return Dataset(f"burstgpt", trace_list)
     
     elif name.lower() == "math-500":
         files = []
@@ -111,7 +165,7 @@ def read_dataset(
                     context_len = len(context_token_ids)
                     answer_len = len(answer_token_ids)
                     
-                    context_len_allowed = min(2040 - answer_len, random.randint(args.math500_min_prompt_len, args.math500_max_prompt_len))
+                    context_len_allowed = min(TOTAL_TOKEN - answer_len, random.randint(args.math500_min_prompt_len, args.math500_max_prompt_len))
                     context_token_ids = context_token_ids[:context_len_allowed]
                     
                     filtered_dataset.append(TestRequest(
@@ -142,6 +196,10 @@ if __name__ == "__main__":
     parser.add_argument("--math500-min-prompt-len", type=int, default=1900)
     parser.add_argument("--math500-max-prompt-len", type=int, default=2048)
     
+    parser.add_argument("--burst-gpt-start-time",type=int,default=40000 )
+    parser.add_argument("--burst-gpt-end-time",type=int,default=41000)
+    
+    parser.add_argument("--total-token",type=int,default=2048)
     args = parser.parse_args()
     
     random.seed(args.seed)

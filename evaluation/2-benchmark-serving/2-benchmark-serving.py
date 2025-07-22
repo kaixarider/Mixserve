@@ -20,11 +20,13 @@ import datetime
 pbar: Optional[tqdm] = None
 
 os.environ['EXP_RESULT_ROOT']='/home/wsy/workspace/llm/result'
-def sample_requests(dataset_path: str, num_prompts: int) -> List[TestRequest]:
+def sample_requests(dataset_path: str, num_prompts: int) -> List[TestRequest|TraceRequest]:
     """
     sample_requests: Sample the given number of requests from the dataset.
     """
     dataset = Dataset.load(dataset_path)
+    if isinstance(dataset.reqs[0],TraceRequest):
+        return dataset.reqs[:num_prompts]
     if num_prompts > len(dataset.reqs):
         raise ValueError(
             f"Number of prompts ({num_prompts}) is larger than the dataset size ({len(dataset.reqs)})."
@@ -39,10 +41,9 @@ async def get_request(
     input_requests: List[TestRequest]|List[TraceRequest],
     process_name: str = "possion",
     request_rate: float = 1.0,
-    cv: float = 1.0,
-    is_trace:bool=False
+    cv: float = 1.0
 ) -> AsyncGenerator[TestRequest, None]:
-    if not is_trace:
+    if isinstance(input_requests[0],TestRequest):
         interval_lens = len(input_requests)
         input_requests = iter(input_requests)
 
@@ -71,9 +72,10 @@ async def get_request(
             # The next request will be sent after the interval.
             await asyncio.sleep(interval)
     else:
-        for idx,request in enumerate(input_requests):
+        for idx,req in enumerate(input_requests):
+            request=TestRequest(prompt=req.prompt,prompt_len=req.prompt_len,output_len=req.output_len)
             yield request
-            interval=request.interval
+            interval=req.interval
             await asyncio.sleep(interval)
 
 
@@ -155,7 +157,7 @@ async def send_request(
 async def benchmark(
     backend: str,
     api_url: str,
-    input_requests: List[TestRequest],
+    input_requests: List[TestRequest|TraceRequest],
     best_of: int,
     request_rate: float,
     request_cv: float = 1.0,
@@ -163,6 +165,7 @@ async def benchmark(
     verbose: bool = False
 ) -> List[RequestResult]:
     tasks: List[asyncio.Task] = []
+
     async for request in get_request(
         input_requests, process_name, request_rate, request_cv
     ):
