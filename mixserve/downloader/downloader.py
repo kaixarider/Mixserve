@@ -2,7 +2,7 @@
 SwiftTransformer's format.
 
 Default path where facebook/opt-125m is saved: 
-    ~/.cache/mixserve/models--facebook--opt-125m/
+    ~/.cache/distserve/models--facebook--opt-125m/
 """
 import filelock
 import os
@@ -22,14 +22,15 @@ logger = init_logger(__name__)
 REPO_ID_SEPARATOR = "--"
 
 # cache - where the converted weights are saved
-default_cache = os.path.join(os.path.expanduser("~"), ".cache", "mixserve")
-mixserve_CACHE = os.getenv("mixserve_CACHE", default_cache)
+default_cache = os.path.join(os.path.expanduser("~"), ".cache", "distserve")
+DISTSERVE_CACHE = os.getenv("DISTSERVE_CACHE", default_cache)
 
 # MODEL_REGISTRY - Supported models
 MODEL_REGISTRY = {
     "opt",
     "llama",
-    "gpt2"
+    "gpt2",
+    "qwen3"
 }
 
 def repo_folder_name(*, repo_id: str, repo_type: str = "model") -> str:
@@ -110,9 +111,12 @@ def download_and_convert_weights(model_config: ModelConfig) -> str:
         
         # if the user provides a local path
         is_local = os.path.isdir(model_name_or_path)
+        if is_local:
+            logger.info(f"[Bypass] Using local pre-converted weights from {model_name_or_path}")
+            return model_name_or_path
         
         # if the model weights have already been downloaded and converted before
-        cache_dir = mixserve_CACHE
+        cache_dir = DISTSERVE_CACHE
         storage_folder = \
             os.path.join(cache_dir, 
                         repo_folder_name(repo_id=model_name_or_path)) + '/'

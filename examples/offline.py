@@ -11,7 +11,7 @@ from mixserve.config import (
 import asyncio
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--model', type=str, help='The model to use', default='/home/wsy/workspace/llm/model/Llama-2-13b-hf')
+parser.add_argument('--model', type=str, help='The model to use', default='/home/wsy/workspace/llm/model/Qwen3-8B/qwen3-bin/')
 args = parser.parse_args()
 
 async def main():

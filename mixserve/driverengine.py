@@ -82,7 +82,6 @@ class DriverEngine:
             self.disagg_parallel_config.decoding.pipeline_parallel_size,
             num_gpus_allocated,
         )
-
         self.ttft_predictor = TTFT_predictor(self.model_config.Moe)
         self.tpot_predictor = TPOT_predictor(self.model_config.Moe)
         await self.initialize_predictor()
