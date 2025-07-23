@@ -22,6 +22,9 @@ from typing import List, Callable, Tuple,Dict, AsyncGenerator,Optional,Union
 import torch
 import time
 from transformers import AutoTokenizer
+import os
+import importlib.resources.files
+
 from mixserve.config import ContextStageSchedConfig, ParallelConfig
 from mixserve.logger import init_logger
 from mixserve.request import Request, BatchedRequests, MigratingRequest
@@ -210,7 +213,13 @@ class ProfileEngine(SingleStageLLMEngine):
         # Note: len(batched_in_pipeline) <= pp_size and batches are appended in FIFO
         self.batches_in_pipeline: List[BatchedRequests] = []
         self.batches_ret_futures = []
-        
+        package_root = files('mixserve')  
+        db_path = os.path.join(package_root, 'benchdb')
+
+        # check benchdb path
+        if not os.path.exists(db_path):
+            os.makedirs(db_path, exist_ok=True)
+    
     
     def add_request(self, request: Request):
         self.scheduler.add_request(request)
