@@ -23,8 +23,8 @@ import torch
 import time
 from transformers import AutoTokenizer
 import os
-import importlib.resources.files
-
+from importlib.resources import files
+import contextlib
 from mixserve.config import ContextStageSchedConfig, ParallelConfig
 from mixserve.logger import init_logger
 from mixserve.request import Request, BatchedRequests, MigratingRequest
@@ -56,7 +56,7 @@ import ray
 from ray.util.placement_group import PlacementGroup
 from mixserve.single_stage_engine import SingleStageLLMEngine,SLEEP_IN_EACH_EVENT_LOOP,SLEEP_WHEN_CONTEXT_NO_REQUEST,PRINT_STATUS_INTERVAL,StepOutput
 logger = init_logger(__name__)
-
+TIME_TO_CHECK_FINISH=0.1
 class ProfileFCFSScheduler:
     '''
     It is called when profiling data is needed.
@@ -154,8 +154,8 @@ class ProfileFCFSScheduler:
         return next_batch
 
     def on_finish_requests(self, batch: BatchedRequests) -> None:
-        
         for req in batch.requests:
+            if not req.is_finished:
                 self.decoding_queue.append(req)
             
                 
@@ -195,7 +195,8 @@ class ProfileEngine(SingleStageLLMEngine):
         placement_groups: List[PlacementGroup],
         engine_on_new_step_output_callback: Callable[[int, StepOutput], None],
         engine_on_new_lifetime_event_callback: Callable[[int, LifetimeEvent, bool], None],
-        profilng:bool=True
+        profilng:bool=True,
+        label:str=''
     ):
         super().__init__(
             None,
@@ -208,17 +209,12 @@ class ProfileEngine(SingleStageLLMEngine):
             engine_on_new_lifetime_event_callback,
             profiling=profilng
         )
-        
+        self.label=label
+        self._stop_event = asyncio.Event()
         # All the batchedrequests that are pushed into the pipeline
         # Note: len(batched_in_pipeline) <= pp_size and batches are appended in FIFO
         self.batches_in_pipeline: List[BatchedRequests] = []
         self.batches_ret_futures = []
-        package_root = files('mixserve')  
-        db_path = os.path.join(package_root, 'benchdb')
-
-        # check benchdb path
-        if not os.path.exists(db_path):
-            os.makedirs(db_path, exist_ok=True)
     
     
     def add_request(self, request: Request):
@@ -239,7 +235,6 @@ class ProfileEngine(SingleStageLLMEngine):
         # pick next batch from scheduler
         
         batched_requests = self.scheduler.get_next_batch_and_pop()
-        
         if len(batched_requests) == 0:
             # Two cases may cause len(batched_requests) == 0:
             # 1. No request in the waiting queue
@@ -248,6 +243,7 @@ class ProfileEngine(SingleStageLLMEngine):
             self.batches_ret_futures.append(None)
             await asyncio.sleep(SLEEP_WHEN_CONTEXT_NO_REQUEST)
         else:
+            logger.info(f"(profile {self.label}) Forwarding with lengths {[request.prefill_token_this_iteration if request.is_context_stage() else 0 for request in batched_requests.requests]}")
             # allocate blocks as needed
             self.block_manager.allocate_blocks_batched(batched_requests)
             # Log down the lifetime event
@@ -337,17 +333,15 @@ class ProfileEngine(SingleStageLLMEngine):
 
     async def start_event_loop(self):
         async def event_loop1():
-            while True:
+            while not self._stop_event.is_set():
                 await self._step()
                 await asyncio.sleep(SLEEP_IN_EACH_EVENT_LOOP)
         
-        async def event_loop2():
-            while True:
-                self.print_engine_status()
-                await asyncio.sleep(PRINT_STATUS_INTERVAL)
-
-        await asyncio.gather(event_loop1(), event_loop2())
+        await event_loop1()
         
+    def stop_event_loop(self):
+        print("the lock is set")
+        self._stop_event.set()
     def print_engine_status(self):
         self.scheduler.print_status()
 class LLMProfileEngine:
@@ -358,7 +352,7 @@ class LLMProfileEngine:
         cache_config: CacheConfig,
         sched_config: ContextStageSchedConfig,
         decode_sched_config:DecodingStageSchedConfig,
-        disagg_parallel_config: DisaggParallelConfig,
+        disagg_parallel_config: DisaggParallelConfig
     ):
         self.model_config = model_config
         self.dis_parallel_config = disagg_parallel_config
@@ -382,8 +376,10 @@ class LLMProfileEngine:
             self.cache_config,
             self.sched_config,
             self.placement_groups,
-            self._on_new_step_output_callback,
-            self._on_new_lifetime_event_callback
+            self._on_new_step_output_callback_prefill,
+            self._on_new_lifetime_event_callback,
+            True,
+            "prefill"
         )
         self.profile_engine_decode=ProfileEngine(
             self.model_config,
@@ -392,23 +388,23 @@ class LLMProfileEngine:
             ContextStageSchedConfig(policy='fcfs',max_batch_size=decode_sched_config.max_batch_size,\
                 max_tokens_per_batch=decode_sched_config.max_tokens_per_batch,parallel_config=self.dis_parallel_config.decoding),
             self.placement_groups,
-            self._on_new_step_output_callback,
-            self._on_new_lifetime_event_callback
+            self._on_new_step_output_callback_decode,
+            self._on_new_lifetime_event_callback,
+            True,
+            "decode"
         )
-        
-        
-        
         # request_id -> list of StepOutput
         # Created when calling self.generate()
         # Cleared when the request is finished
-        self.request_outputs: Dict[int, asyncio.Queue[StepOutput]] = {}
-        
+        self.request_outputs_prefill: Dict[int, asyncio.Queue[StepOutput]] = {}
+        self.request_outputs_decode:Dict[int, asyncio.Queue[StepOutput]] = {}
         # request_id -> list of LifetimeEvent
         # Created when calling self.generate()
         # Cleared by the caller of self.generate() (i.e. the engine does not clear that)
         # TODO: clear this automatically to avoid memory leak
         self.request_lifetime_events: Dict[int, List[LifetimeEvent]] = {}
-        
+        self.prefill_ready:Dict[int,bool]={}
+        self.decode_ready:Dict[int,bool]={}
         self.engine_initialized = False
     def release_pg(self):
         print("trying to release placement group")
@@ -416,13 +412,22 @@ class LLMProfileEngine:
             ray.util.remove_placement_group(pg)
             print("release placement group")
 
-    def _on_new_step_output_callback(self, request_id: int, step_output: StepOutput):
+    def _on_new_step_output_callback_prefill(self, request_id: int, step_output: StepOutput):
         """
         Called by self.context_engine or self.decoding_engine when a new output token
         is generated
         """
-        self.request_outputs[request_id].put_nowait(step_output)
-        
+        if step_output.is_finished:
+            self.prefill_ready[request_id]=True
+        self.request_outputs_prefill[request_id].put_nowait(step_output)
+    def _on_new_step_output_callback_decode(self, request_id: int, step_output: StepOutput):
+        """
+        Called by self.context_engine or self.decoding_engine when a new output token
+        is generated
+        """
+        if step_output.is_finished:
+            self.decode_ready[request_id]=True
+        self.request_outputs_decode[request_id].put_nowait(step_output)
     def _on_new_lifetime_event_callback(self, request_id: int, event: LifetimeEvent, dont_add_if_dup: bool = False):
         """
         Called by self.context_engine or self.decoding_engine when a new lifetime event
@@ -527,7 +532,7 @@ class LLMProfileEngine:
         sampling_params: SamplingParams,
         arrival_time: Optional[float] = None,
         request_id: Optional[int] = None
-    ) -> AsyncGenerator[StepOutput, None]:
+    ) -> None:
         """
         generate - Generate outputs for one request
         
@@ -544,26 +549,29 @@ class LLMProfileEngine:
             arrival_time,
             request_id,
         )
-        self.request_outputs[req.request_id] = asyncio.Queue()
+        self.prefill_ready[req.request_id]=False
+        self.decode_ready[req.request_id]=False
+        self.request_outputs_prefill[req.request_id] = asyncio.Queue()
+        self.request_outputs_decode[req.request_id] = asyncio.Queue()
         self.request_lifetime_events[req.request_id] = []
-        
         self._on_new_lifetime_event_callback(req.request_id, LifetimeEvent(LifetimeEventType.Issued))
         self.profile_engine_prefill.add_request(req)
         self.profile_engine_decode.add_request(req)
-        while True:
+
+        while not (self.prefill_ready[req.request_id] and self.decode_ready[req.request_id]):
             try:
-                step_output = await self.request_outputs[req.request_id].get()
+                await asyncio.sleep(TIME_TO_CHECK_FINISH)
             except asyncio.CancelledError:
                 # The engine returns
                 # Exception should be handled by the engine, not me
                 return
             except GeneratorExit:
                 return
-            yield step_output
-            if step_output.is_finished:
-                break
-                
-        del self.request_outputs[req.request_id]
+            
+        del self.prefill_ready[req.request_id]
+        del self.decode_ready[req.request_id]
+        del self.request_outputs_prefill[req.request_id]
+        del self.request_outputs_decode[req.request_id]
 
     def abort_request(self, request_id: int):
         self.profile_engine.abort_request(request_id)
@@ -578,7 +586,7 @@ class OfflineProfileLLM:
         decode_sched_config:DecodingStageSchedConfig
     ):
         self.request_outputs: Dict[int, asyncio.Queue[StepOutput]] = {}
-        
+        self._event_loop_task: Optional[asyncio.Task] = None
         # request_id -> list of LifetimeEvent
         # Created when calling self.generate()
         # Cleared by the caller of self.generate() (i.e. the engine does not clear that)
@@ -593,12 +601,23 @@ class OfflineProfileLLM:
             sched_config=context_sched_config,
             
         )
-    
+        package_root = files('mixserve')  
+        db_path = os.path.join(package_root, 'benchdb')
+
+        # check benchdb path
+        if not os.path.exists(db_path):
+            os.makedirs(db_path, exist_ok=True)
         
     async def initialize(self):
         await self.engine.initialize()
         
-    def release_pg(self):
+    async def release_pg(self):
+        if self._event_loop_task and not self._event_loop_task.done():
+            self.engine.profile_engine_prefill.stop_event_loop()
+            self.engine.profile_engine_decode.stop_event_loop()
+            self._event_loop_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._event_loop_task 
         self.engine.release_pg()
         del self.engine
         
@@ -607,7 +626,8 @@ class OfflineProfileLLM:
         Called by self.context_engine or self.decoding_engine when a new output token
         is generated
         """
-        self.request_outputs[request_id].put_nowait(step_output)
+        if self.request_outputs.get(request_id):
+            self.request_outputs[request_id].put_nowait(step_output)
         
     def _on_new_lifetime_event_callback(self, request_id: int, event: LifetimeEvent, dont_add_if_dup: bool = False):
         """
@@ -650,22 +670,21 @@ class OfflineProfileLLM:
             ), f"prompts should pair with the list of sampling parameters, \
                  but got {num_requests} prompts and {len(sampling_params)} sampling parameters"
 
-        async def deal_with_request_coroutine(req_index: int) -> List[StepOutput]:
+        async def deal_with_request_coroutine(req_index: int) :
             prompt = prompts[req_index] if prompts is not None else None
             token_ids = None if prompt_token_ids is None else prompt_token_ids[req_index]
-            step_outputs = []
-            async for step_output in self.engine.generate(prompt, token_ids, sampling_params[req_index]):
-                step_outputs.append(step_output)
-            return step_outputs
+            await self.engine.generate(prompt, token_ids, sampling_params[req_index])
+                
+
         
-        async def generate_main() -> List[List[StepOutput]]:
-            request_tasks = []
-            for i in range(num_requests):
-                request_tasks.append(asyncio.create_task(deal_with_request_coroutine(i)))
-            event_loop_task = asyncio.create_task(self.engine.start_all_event_loops())
-            result = await asyncio.gather(*request_tasks)
-            event_loop_task.cancel()
-            return result
+        async def generate_main():
+            if self._event_loop_task is None or self._event_loop_task.done():
+                self._event_loop_task = asyncio.create_task(self.engine.start_all_event_loops())
+            request_tasks = [
+                asyncio.create_task(deal_with_request_coroutine(i))
+                for i in range(num_requests)
+            ]
+            return await asyncio.gather(*request_tasks)
 
         return await generate_main()
 
@@ -701,7 +720,7 @@ class Profiler:
     
     async def profile(self):
         sampling_params = SamplingParams(
-            temperature=0.8, top_p=0.95, max_tokens=64, stop=["\n"]
+            temperature=0.8, top_p=0.95, max_tokens=64, stop=["\n"],ignore_eos=True
         )
 
         # Create an LLM for offline inference.
@@ -714,14 +733,16 @@ class Profiler:
             decode_sched_config=self.decode_profile_config
         )
         await llm.initialize()
-        for batch_size in [1]:
-            for input_len in [4]:
-                prompts_token_ids=Profiler.generate_prompt(batch_size,input_len,self.model_config.model)
-        # Generate texts from the prompts. The output is a list of Request objects
-        # that contain the prompt, generated text, and other information.
-                output=await llm.generate(prompt_token_ids=prompts_token_ids, sampling_params=sampling_params)   
-        self.finish_profile=True   
-        llm.release_pg()
-        del llm
+        try:
+            for batch_size in [2,4]:
+                for input_len in [284]:
+                    prompts_token_ids=Profiler.generate_prompt(batch_size,input_len,self.model_config.model)
+            # Generate texts from the prompts. The output is a list of Request objects
+            # that contain the prompt, generated text, and other information.
+                    await llm.generate(prompt_token_ids=prompts_token_ids, sampling_params=sampling_params)  
+            self.finish_profile=True 
+        finally: 
+            await llm.release_pg()
+            del llm
         return
      

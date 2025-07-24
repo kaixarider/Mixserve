@@ -62,8 +62,8 @@ class DriverEngine:
             '''delete previous data'''
             package_root = files('mixserve')
             db_path=os.path.join(package_root,'benchdb')
-            files = glob.glob(os.path.join(db_path, "*"))
-            for f in files:
+            file = glob.glob(os.path.join(db_path, "*"))
+            for f in file:
                 if os.path.isfile(f):
                     os.remove(f)
             '''start to profile'''
