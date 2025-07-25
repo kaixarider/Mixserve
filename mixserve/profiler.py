@@ -23,6 +23,8 @@ import torch
 import time
 from transformers import AutoTokenizer
 import os
+from tqdm.auto import tqdm
+import itertools
 from importlib.resources import files
 import contextlib
 from mixserve.config import ContextStageSchedConfig, ParallelConfig
@@ -243,7 +245,6 @@ class ProfileEngine(SingleStageLLMEngine):
             self.batches_ret_futures.append(None)
             await asyncio.sleep(SLEEP_WHEN_CONTEXT_NO_REQUEST)
         else:
-            logger.info(f"(profile {self.label}) Forwarding with lengths {[request.prefill_token_this_iteration if request.is_context_stage() else 0 for request in batched_requests.requests]}")
             # allocate blocks as needed
             self.block_manager.allocate_blocks_batched(batched_requests)
             # Log down the lifetime event
@@ -340,7 +341,6 @@ class ProfileEngine(SingleStageLLMEngine):
         await event_loop1()
         
     def stop_event_loop(self):
-        print("the lock is set")
         self._stop_event.set()
     def print_engine_status(self):
         self.scheduler.print_status()
@@ -720,7 +720,7 @@ class Profiler:
     
     async def profile(self):
         sampling_params = SamplingParams(
-            temperature=0.8, top_p=0.95, max_tokens=64, stop=["\n"],ignore_eos=True
+            temperature=0.8, top_p=0.95, max_tokens=256, stop=["\n"],ignore_eos=True
         )
 
         # Create an LLM for offline inference.
@@ -733,16 +733,23 @@ class Profiler:
             decode_sched_config=self.decode_profile_config
         )
         await llm.initialize()
+        batch_sizes = [2, 4, 8, 16, 32, 64, 128, 160]
+        input_lens  = [54, 128, 256, 384, 512, 1024, 1536, 2048]
+
+        total_iters = len(batch_sizes) * len(input_lens)      # 72
         try:
-            for batch_size in [2,4]:
-                for input_len in [284]:
-                    prompts_token_ids=Profiler.generate_prompt(batch_size,input_len,self.model_config.model)
-            # Generate texts from the prompts. The output is a list of Request objects
-            # that contain the prompt, generated text, and other information.
-                    await llm.generate(prompt_token_ids=prompts_token_ids, sampling_params=sampling_params)  
-            self.finish_profile=True 
-        finally: 
-            await llm.release_pg()
-            del llm
+            with tqdm(total=total_iters, desc="Profiling") as pbar:
+                for bs, in_len in itertools.product(batch_sizes, input_lens):
+                    prompts_token_ids = Profiler.generate_prompt(
+                        bs, in_len, self.model_config.model
+                    )
+                    await llm.generate(
+                        prompt_token_ids=prompts_token_ids,
+                        sampling_params=sampling_params,
+                    )
+                    pbar.update(1)      # ← 刷新进度条
+            self.finish_profile = True
+        finally:
+            await llm.release_pg()      # 建议把 release_pg 改成 async 并 await
         return
      

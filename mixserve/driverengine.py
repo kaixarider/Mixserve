@@ -55,7 +55,7 @@ class DriverEngine:
         self.context_sched_config = context_sched_config
         self.decoding_sched_config = decoding_sched_config
         self.request_counter = Counter()
-        self.prompts = {}
+        self.prompts:dict[int,Prompt_struct] = {}
         self.profile_first=profile_first
     async def async_init(self):
         if self.profile_first:
@@ -186,7 +186,11 @@ class DriverEngine:
             self.request_counter,
             self.engine.tokenizer
             )
-            self.prompts[req.request_id]=Prompt_struct(len(req.prompt_token_ids),output_length=10,TTFT_SLO=0.4 if TTFT_SLO is None else TTFT_SLO,TPOT_SLO=0.04 if TPOT_SLO is None else TPOT_SLO)
+            self.prompts[req.request_id]=Prompt_struct(len(req.prompt_token_ids),
+                                                       output_length=sampling_params[req_index].max_tokens,
+                                                        TTFT_SLO=0.4 if TTFT_SLO is None else TTFT_SLO,
+                                                        TPOT_SLO=0.04 if TPOT_SLO is None else TPOT_SLO,
+                                                        current_length=0)
  
  
             waiting_queue_on_context_engine=self.engine.context_engine.scheduler.waiting_queue
@@ -202,7 +206,7 @@ class DriverEngine:
             if len(requests)!=0:
                 TPOT_on_engine=self.tpot_predictor.predict_TPOT(self.decode_instance,requests)
             else:
-                TPOT_on_engine=0.001
+                TPOT_on_engine=1
             SLO_information=self.prompts[req.request_id]
             req.local_token=SLO_information.calculate_local_length(TTFT_on_prefill,TPOT_on_engine)
             async for step_output in self.engine.generate(req):
@@ -223,7 +227,7 @@ class DriverEngine:
         '''inelegant but efficient'''
         running_queue_on_context_engine=self.engine.context_engine.scheduler.running_queue
         waiting_queue_on_context_engine=self.engine.context_engine.scheduler.waiting_queue
-        running_queue_on_decoding_engine=self.engine.decoding_engine.scheduler.waiting_queue
+        running_queue_on_decoding_engine=self.engine.decoding_engine.scheduler.batch_queues
         
 
         num_tokens=sum(len(req.prompt_token_ids) for req in waiting_queue_on_context_engine)
@@ -232,15 +236,19 @@ class DriverEngine:
         budget=min(num_tokens,self.engine.context_engine.sched_config.chunk_size)
         TTFT_on_prefill=self.ttft_predictor.predict_TTFT(self.prefill_instance,budget)
 
-        requests=[]
-        for req in running_queue_on_decoding_engine:
-            requests.append(self.prompts.get(req.request_id))
-        if len(requests)!=0:
-            TPOT_on_engine=self.tpot_predictor.predict_TPOT(self.decode_instance,requests)
+        decoding_requests = [[] for _ in range(len(running_queue_on_decoding_engine))]
+        has_req_on_decode=False
+        for i,batch in enumerate(running_queue_on_decoding_engine):
+            for req in batch.requests:
+                prompt_meta=self.prompts.get(req.request_id)
+                prompt_meta.current_length=len(req.generated_token_ids)
+                decoding_requests[i].append(self.prompts.get(req.request_id))
+                has_req_on_decode=True
+        if has_req_on_decode:
+            TPOT_on_engine=self.tpot_predictor.predict_TPOT(self.decode_instance,decoding_requests)
         else:
-            TPOT_on_engine=0.05
+            TPOT_on_engine=1
         for req in running_queue_on_context_engine+waiting_queue_on_context_engine:
-            print(req)
             SLO_information=self.prompts.get(req.request_id)
             local_token=SLO_information.calculate_local_length(TTFT_on_prefill,TPOT_on_engine)
             req.local_token=local_token

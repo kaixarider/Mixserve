@@ -342,7 +342,7 @@ class BatchedRequests:
         else:
             self.requests = requests
         self.start_time = None
-
+        self.on_fly_blocks=0
     def __len__(self):
         return len(self.requests)
 

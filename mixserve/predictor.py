@@ -169,7 +169,7 @@ class TTFT_predictor(Predictor):
                 MoE_duration=MoE_formula.predict(X_token)
                 TTFT+=np.sum(MoE_duration)
             TTFT+=np.sum(attn_duration+GEMM_duration)
-            
+
         return TTFT*10e-6 #convert Microsecond to Second
     
 class TPOT_predictor(Predictor):
@@ -235,12 +235,17 @@ class TPOT_predictor(Predictor):
         if result:
             self.MoE_formulae[gpu_id] = result['model']
     
-    def predict_TPOT(self,gpu_ids:list[list[int]],requests:List[Prompt_struct])->float:
-        batchsize=len(requests)
-        input_avg=sum([request.input_length for request in requests])/len(requests)
-        output_avg=sum([request.output_length for request in requests])/len(requests)
+    def predict_TPOT(self,gpu_ids:list[list[int]],requests:List[List[Prompt_struct]])->float:
+        '''
+        requests:[num_batches:prompt in the batch]
+        '''
         TPOT:float=0
-        for pp_layer in gpu_ids:
+        for i,pp_layer in enumerate(gpu_ids):
+            batchsize=len(requests[i])
+            if batchsize==0:
+                continue
+            input_avg=sum([request.input_length for request in requests[i]])/len(requests[i])
+            output_avg=sum([request.current_length for request in requests[i]])/len(requests[i])
             attn_formula=self.attention_formulae.get(pp_layer[0])
             GEMM_formula=self.GEMM_formulae.get(pp_layer[0])
             if self.Moe:
@@ -265,6 +270,6 @@ class TPOT_predictor(Predictor):
                 TPOT += np.sum(MoE_duration)
 
             TPOT += np.sum(attn_duration + GEMM_duration)
-            
+
         return TPOT*10e-6
  

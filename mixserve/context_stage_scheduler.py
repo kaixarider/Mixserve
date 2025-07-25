@@ -109,7 +109,7 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
         # Adds when calling get_next_batch_and_pop()
         # Subtracts when calling on_finish_requests()
         self.num_on_fly_request_block = 0
-
+        
     def add_request(self, request: Request) -> None:
         """
         Add a request to the scheduler.
@@ -206,11 +206,12 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
             else:
                 break
         
-        self.num_on_fly_request_block += sum([
-            self._get_block_needed(req.get_input_len()+len(req.generated_token_ids))
+        
+        next_batch.on_fly_blocks=sum([
+            self._get_block_needed(req.get_input_len()+len(req.generated_token_ids)) -self.block_manager.get_allocated_num_blocks(req.request_id)
             for req in next_batch.requests
         ])
-
+        self.num_on_fly_request_block += next_batch.on_fly_blocks
         return next_batch
     
     def get_next_batch_and_pop(self) -> BatchedRequests:
@@ -261,16 +262,10 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
         return next_batch
 
     def on_finish_requests(self, batch: BatchedRequests):
-        for request in batch.requests:
-            if not request.is_finished and request.local_token==len(request.generated_token_ids):
-                self.unaccepted_queue.append(request)
+        self.num_on_fly_request_block -= batch.on_fly_blocks 
         
-        self.num_on_fly_request_block -= sum([
-            self._get_block_needed(req.get_input_len()+len(req.generated_token_ids)) if request.local_token<=len(request.generated_token_ids) else 0
-            for req in batch.requests
-        ])
-        
-        
+    def add_unaccepted_reqeust(self,request:Request):
+        self.unaccepted_queue.append(request)
     def on_request_migrated(self, migrated_request: MigratingRequest):
         for i, request in enumerate(self.unaccepted_queue):
             if request.request_id == migrated_request.req.request_id:

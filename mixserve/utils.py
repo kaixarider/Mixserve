@@ -146,7 +146,7 @@ class Prompt_struct:
     
     TTFT_SLO: float
     TPOT_SLO: float
-
+    current_length:int
     def calculate_local_length(self, engine_TTFT: float, engine_TPOT: float) -> int:
         if engine_TTFT <= engine_TPOT:
             return 0

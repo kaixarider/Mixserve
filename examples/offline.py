@@ -16,16 +16,11 @@ args = parser.parse_args()
 
 async def main():
     prompts = [
-   "To be or not to be",
-    "One two three four five",
-    "A shoulder for the past, let out the",
-    "Life blooms like a flower, far",
-    "Genshin Impact is"
-    ]
+   "To be or not to be"*300]*50
 
     # Create a sampling params object.
     sampling_params = SamplingParams(
-        temperature=0.8, top_p=0.95, max_tokens=5, stop=["\n"]
+        temperature=0.8, top_p=0.95, max_tokens=200, stop=["\n"],ignore_eos=True
     )
     
     llm=OfflineDriverLLM(model_config=ModelConfig(
@@ -47,13 +42,13 @@ async def main():
         cpu_swap_space=1.0
     ),context_sched_config=ContextStageSchedConfig(
         policy="fcfs",
-        max_batch_size=4,
+        max_batch_size=64,
         max_tokens_per_batch=16384
     ),decoding_sched_config=DecodingStageSchedConfig(
         policy="fcfs",
-        max_batch_size=4,
+        max_batch_size=64,
         max_tokens_per_batch=16384
-    ),profile_first=True)
+    ),profile_first=False)
     await llm.async_init()  
     
     outputs = await llm.generate(
@@ -61,14 +56,7 @@ async def main():
         sampling_params=sampling_params
     )
     await asyncio.sleep(1)
-    if prompts is not None and outputs is not None:
-        for prompt, step_outputs in zip(prompts, outputs):
-        # new_token_ids = [step_output.new_token_id for step_output in step_outputs]
-        # output_text = llm.tokenizer.decode(new_token_ids)
-            print(
-                f"Prompt: {prompt!r}, Generated text: {' '.join([step_output.new_token for step_output in step_outputs])} ({len(step_outputs)} tokens generated).\
-                    prefill duration is {[step_output.prefill_time for step_output in step_outputs]},decode duration is {[step_output.decode_time for step_output in step_outputs]}"
-            )
+    print(len(outputs))
 
 if __name__ == "__main__":
     asyncio.run(main())

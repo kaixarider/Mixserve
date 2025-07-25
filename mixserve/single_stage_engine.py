@@ -436,6 +436,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                             self.block_manager.get_block_table(request.request_id),
                             self.parallel_config,
                         )
+                        self.scheduler.add_unaccepted_reqeust(request)
                         self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded   
                     else:
                         if self.request_finish_callback:
