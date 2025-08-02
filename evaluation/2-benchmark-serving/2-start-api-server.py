@@ -10,12 +10,12 @@ import multiprocessing
 from backends import BACKEND_TO_PORTS
 
 MODEL_TO_PARALLEL_PARAMS = {
-    "/home/wsy/workspace/llm/model/Qwen3-8B": {
-        "vllm": 2,
-        "sglang": 2,
-        "distserve": (1, 1, 1, 1),
-        "mixserve":(1,1,1,1),
-        "semi-pd":2
+    "/data0/model/Qwen3-8B/": {
+        "vllm": (4,2),
+        "sglang": (4,2),
+        "distserve": (4, 1, 4, 1),
+        "mixserve":(4,1,4,1),
+        "semi-pd":(4,2)
     }
 }
 
@@ -28,7 +28,7 @@ def api_server_starter_routine(
     """
     use_dummy_weight = os.environ.get("USE_DUMMY_WEIGHT", "0") in ["1", "true", "True"]
     if args.backend == "vllm":
-        tp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["vllm"]
+        tp_world_size,pp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["vllm"]
         script = f"""
 python -u -m vllm.entrypoints.api_server \\
     --host 0.0.0.0 --port {port} \\
@@ -36,6 +36,7 @@ python -u -m vllm.entrypoints.api_server \\
     --model {args.model} --dtype half \\
     {"--load-format dummy" if use_dummy_weight else ""} \\
     -tp {tp_world_size} \\
+    -pp {pp_world_size}\\
     --block-size 16 --seed 0 \\
     --swap-space 16 \\
     --gpu-memory-utilization 0.95 \\
@@ -101,20 +102,20 @@ python -m distserve.api_server.distserve_api_server \\
         --decoding-max-tokens-per-batch 65536
     """
     elif args.backend == "semi-pd":
-            tp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["semi-pd"]
+            tp_world_size,pp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["semi-pd"]
             script = f"""
             python -m sglang.launch_server \
         --model-path {args.model} \
         --host 0.0.0.0 --port {port} --trust-remote-code  --disable-radix-cache \
-        --enable-semi-pd  --mem-fraction-static 0.85 --tp {tp_world_size}
+        --enable-semi-pd  --mem-fraction-static 0.85 --tp {tp_world_size} --pp-size {pp_world_size}
     """
     elif args.backend =="sglang":
-        tp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["sglang"]
+        tp_world_size,pp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["sglang"]
         script = f"""
             python -m sglang.launch_server \
         --model-path {args.model} \
         --host 0.0.0.0 --port {port} --trust-remote-code  --disable-radix-cache \
-        --mem-fraction-static 0.85 --tp {tp_world_size}
+        --mem-fraction-static 0.85 --tp {tp_world_size} --pp-size {pp_world_size}
         
         """
     

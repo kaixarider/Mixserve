@@ -244,7 +244,7 @@ class ProfileEngine(SingleStageLLMEngine):
             self.batches_in_pipeline.append(batched_requests)
             self.batches_ret_futures.append(None)
             await asyncio.sleep(SLEEP_WHEN_CONTEXT_NO_REQUEST)
-        else:
+        else:            
             # allocate blocks as needed
             self.block_manager.allocate_blocks_batched(batched_requests)
             # Log down the lifetime event
@@ -262,8 +262,12 @@ class ProfileEngine(SingleStageLLMEngine):
             # push the batch into pipeline
             batched_requests.start_one_iteration(time.time())
             self.batches_in_pipeline.append(batched_requests)
+            request_ids = batched_requests.get_request_ids()
+            input_tokens_batched = batched_requests.get_input_tokens_batched()
+            first_token_indexes = batched_requests.get_first_token_indexes()
+            partial_block_table = self.block_manager.get_partial_block_table(request_ids)
+            original_input_tokens = batched_requests.get_original_input_tokens()
 
-            
             remote_calls = self._remote_call_all_workers_async(
                 "step",
                 batched_requests.get_request_ids(),
@@ -311,7 +315,7 @@ class ProfileEngine(SingleStageLLMEngine):
                     finished_batch.requests, generated_tokens, generated_tokens_ids
                 ):
                     step_output = StepOutput(request, new_token, new_token_id)
-                    
+
                     self.engine_on_new_lifetime_event_callback(
                             request.request_id,
                             LifetimeEvent(LifetimeEventType.ContextEnd)
@@ -549,6 +553,7 @@ class LLMProfileEngine:
             arrival_time,
             request_id,
         )
+        req_copy=copy.deepcopy(req)
         self.prefill_ready[req.request_id]=False
         self.decode_ready[req.request_id]=False
         self.request_outputs_prefill[req.request_id] = asyncio.Queue()
@@ -556,7 +561,7 @@ class LLMProfileEngine:
         self.request_lifetime_events[req.request_id] = []
         self._on_new_lifetime_event_callback(req.request_id, LifetimeEvent(LifetimeEventType.Issued))
         self.profile_engine_prefill.add_request(req)
-        self.profile_engine_decode.add_request(req)
+        self.profile_engine_decode.add_request(req_copy)
 
         while not (self.prefill_ready[req.request_id] and self.decode_ready[req.request_id]):
             try:
@@ -720,7 +725,7 @@ class Profiler:
     
     async def profile(self):
         sampling_params = SamplingParams(
-            temperature=0.8, top_p=0.95, max_tokens=256, stop=["\n"],ignore_eos=True
+            temperature=0.8, top_p=0.95, max_tokens=2, stop=["\n"],ignore_eos=True
         )
 
         # Create an LLM for offline inference.
@@ -733,8 +738,8 @@ class Profiler:
             decode_sched_config=self.decode_profile_config
         )
         await llm.initialize()
-        batch_sizes = [2, 4, 8, 16, 32, 64, 128, 160]
-        input_lens  = [54, 128, 256, 384, 512, 1024, 1536, 2048]
+        batch_sizes = [1,2,4,8,16,32,48]
+        input_lens  = [64, 128, 256, 384, 512]
 
         total_iters = len(batch_sizes) * len(input_lens)      # 72
         try:
@@ -748,6 +753,7 @@ class Profiler:
                         sampling_params=sampling_params,
                     )
                     pbar.update(1)      # ← 刷新进度条
+                    print(f"bs {bs},input_length {in_len} finished")
             self.finish_profile = True
         finally:
             await llm.release_pg()      # 建议把 release_pg 改成 async 并 await

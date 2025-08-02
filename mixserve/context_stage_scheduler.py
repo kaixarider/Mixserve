@@ -207,10 +207,15 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
                 break
         
         
-        next_batch.on_fly_blocks=sum([
-            self._get_block_needed(req.get_input_len()+len(req.generated_token_ids)) -self.block_manager.get_allocated_num_blocks(req.request_id)
-            for req in next_batch.requests
-        ])
+        next_batch.on_fly_blocks = sum([
+                                self._get_block_needed(
+                                    req.get_computed_tokens() + req.prefill_token_this_iteration
+                                ) if req.is_context_stage() else self._get_block_needed(
+                                    req.get_input_len() + len(req.generated_token_ids)
+                                )
+                                - self.block_manager.get_allocated_num_blocks(req.request_id)
+                                for req in next_batch.requests
+                            ])
         self.num_on_fly_request_block += next_batch.on_fly_blocks
         return next_batch
     
@@ -254,11 +259,12 @@ class ContextStageFCFSScheduler(ContextStageScheduler):
             else:
                 break
         
-        self.num_on_fly_request_block += sum([
+        
+        next_batch.on_fly_blocks=sum([
             self._get_block_needed(req.get_input_len())
             for req in next_batch.requests
         ])
-
+        self.num_on_fly_request_block += next_batcg.on_fly_blocks
         return next_batch
 
     def on_finish_requests(self, batch: BatchedRequests):

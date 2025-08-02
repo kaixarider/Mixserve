@@ -332,7 +332,6 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
             self.batches_ret_futures.append(None)
             await asyncio.sleep(SLEEP_WHEN_CONTEXT_NO_REQUEST)
         else:
-            logger.info(f"(context) Forwarding with lengths {[request.prefill_token_this_iteration if request.is_context_stage() else 0 for request in batched_requests.requests]}")
             # allocate blocks as needed
             self.block_manager.allocate_blocks_batched(batched_requests)
             # Log down the lifetime event
@@ -350,6 +349,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
             # push the batch into pipeline
             batched_requests.start_one_iteration(time.time())
             self.batches_in_pipeline.append(batched_requests)
+            print(f"(context engine) Forward with {[len(req.prompt_token_ids) if req.is_context_stage() else 0 for req in batched_requests.requests]}")
 
             
             remote_calls = self._remote_call_all_workers_async(

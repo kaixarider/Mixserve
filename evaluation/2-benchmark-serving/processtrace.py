@@ -31,10 +31,9 @@ class TraceManager:
     def RequestRate_distribution(self,save_dir:Optional[str]=None):
         df=copy.deepcopy(self.trace_file)
         df["12h_interval"] = df["timestamp"].dt.floor("12H")
-        # ==================== 步骤3：按秒统计请求数 ====================
-        # 将时间戳截断到秒级精度（去除微秒）
+
         df["second"] = df["timestamp"].dt.floor("S")
-        # 按12小时区间和秒分组，统计每组的请求数（即行数）
+   
         request_per_second = df.groupby(["12h_interval", "second"]).size().reset_index(name="requests")
         if save_dir is not None:
             request_per_second.to_csv(save_dir, index=False)

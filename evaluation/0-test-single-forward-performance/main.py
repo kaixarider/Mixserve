@@ -11,7 +11,7 @@ import numpy as np
 from structs import *
 from run_test_params import run_test_params
 from run_test_params_async import run_test_params_async
-model_dir="/home/wsy/workspace/llm/model/Llama-2-13b-hf"
+model_dir="/data0/model/Qwen3-8B"
 example_testing_params = [
     TestParamGroup(
         worker_param = WorkerParam(
@@ -58,11 +58,11 @@ def get_profiling_params() -> list[TestParamGroup]:
             ]
         )
         for (model, tp_world_size, num_tokens_limit) in [
-            (model_dir, 1, 49152),
-            (model_dir, 2, 98304),
-            (model_dir, 4, 250000),
-            (model_dir, 2, 8192),
-            (model_dir, 4, 65000),
+            #(model_dir, 1, 49152),
+            #(model_dir, 2, 98304),
+            #(model_dir, 4, 250000),
+            #(model_dir, 2, 8192),
+            #(model_dir, 4, 65000),
             (model_dir, 8, 40000)
         ]
     ]
