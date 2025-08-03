@@ -349,7 +349,6 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
             # push the batch into pipeline
             batched_requests.start_one_iteration(time.time())
             self.batches_in_pipeline.append(batched_requests)
-            print(f"(context engine) Forward with {[len(req.prompt_token_ids) if req.is_context_stage() else 0 for req in batched_requests.requests]}")
 
             
             remote_calls = self._remote_call_all_workers_async(
@@ -436,13 +435,13 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                             self.block_manager.get_block_table(request.request_id),
                             self.parallel_config,
                         )
+                        
                         self.scheduler.add_unaccepted_reqeust(request)
                         self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded   
                     else:
                         if self.request_finish_callback:
                             self.request_finish_callback(request.request_id)
                         self._free_request_resources(request.request_id)
-                        
     def clear_migrated_blocks_callback(self, migrated_request: MigratingRequest):
         """
         Called when the decoding engine finishes migrating the blocks of the request.
@@ -552,15 +551,14 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
         # since we are going to overwrite them later when allocating blocks
         generated_token_bkup = migrating_req.req.generated_tokens
         generated_token_ids_bkup = migrating_req.req.generated_token_ids
-        migrating_req.req.generated_tokens = []
-        migrating_req.req.generated_token_ids = []
         self.block_manager.allocate_blocks(migrating_req.req)
+       
         migrating_req.req.generated_tokens = generated_token_bkup
         migrating_req.req.generated_token_ids = generated_token_ids_bkup
         
         target_block_indexes = self.block_manager.get_block_table(migrating_req.req.request_id)
-        assert len(target_block_indexes) == len(migrating_req.block_indexes)
-        
+        assert len(target_block_indexes) == len(migrating_req.block_indexes), f"req {migrating_req.req.request_id}  Target block indexes {len(target_block_indexes)} and migrating block indexes {len(migrating_req.block_indexes)} should have the same length, the token of it is {migrating_req.req.get_input_len()+migrating_req.req.get_output_len()}"
+
         # Transfer the blocks
         self.engine_on_new_lifetime_event_callback(
             migrating_req.req.request_id,
@@ -699,6 +697,7 @@ class DecodingStageLLMEngine(SingleStageLLMEngine):
             # Event loop 1. Add migrating request to the scheduler
             while True:
                 migrating_req = await self.bridge_queue.get()
+            
                 await self.scheduler.add_request(migrating_req)
                 self.bridge_queue.task_done()
         

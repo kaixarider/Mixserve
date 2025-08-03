@@ -16,7 +16,7 @@ args = parser.parse_args()
 
 async def main():
     prompts = [
-   "To be or not to be"*150]*50
+   "To be or not to be"*300]*50
 
     # Create a sampling params object.
     sampling_params = SamplingParams(

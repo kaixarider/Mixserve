@@ -17,6 +17,7 @@ class Recorder:
             self._create_table(table_names)
 
     def _create_table(self,table_name:str):
+        print(f"table name is {table_name}")
         self.cur.execute(
             f"""
             CREATE TABLE IF NOT EXISTS {table_name} (

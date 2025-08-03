@@ -488,4 +488,3 @@ class MigratingRequest:
         self.req = req
         self.block_indexes = block_indexes
         self.context_parallel_config = context_parallel_config
-        

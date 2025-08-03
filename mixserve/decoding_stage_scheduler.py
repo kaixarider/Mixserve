@@ -253,6 +253,7 @@ class DecodingStageFCFSScheduler(DecodingStageScheduler):
                     and self._get_block_needed(len(migrating_req.req.prompt_token_ids)) <= self.block_manager.get_num_avail_gpu_blocks()
         while len(self.unaccepted_queue) > 0:
             migrating_req = self.unaccepted_queue[0]
+            
             if should_accept(migrating_req):
                 self.unaccepted_queue.pop(0)
                 await self.engine_migrate_block_callback(migrating_req)

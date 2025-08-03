@@ -87,6 +87,8 @@ def run_vllm(test_params: list[TestParamGroup],testing_models, **kwargs):
 def run_mixserve(test_params: list[TestParamGroup],testing_models:list[str], **kwargs):
     import ray
     from sut.sut_mixserve import mixserveSUT
+    for testparam in test_params:
+        testparam.worker_param.model_dir+="/Qwen3_8B-bin/"
     ray.init(ignore_reinit_error=True)
     asyncio.run(run_test_params_async(mixserveSUT,'db-identical-req-mixserve.sqlite',testing_models,test_params,**kwargs))
 
