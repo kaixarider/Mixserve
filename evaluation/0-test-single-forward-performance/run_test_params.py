@@ -3,7 +3,7 @@ import numpy as np
 from structs import *
 from db import Recorder
 from sut.abstract_sut import SystemUnderTest
-
+import time
 def run_test_params(
     sut_class: type[SystemUnderTest],
     db_path: str,
@@ -57,19 +57,28 @@ def run_test_params(
             print(f"Running")
             prefill_time_usages = []    # [measure_rounds]
             decoding_time_usages = []   # [measure_rounds*(output_len-1)]
+            all_time_usage=[]
+            generated_tokens=[]
             for _ in range(measure_rounds):
+                start=time.time()
                 input_ids, predict_ids, predict_texts, prefill_time_usage, decoding_time_usage = sut.inference(input_param)
                 prefill_time_usages.append(prefill_time_usage)
                 decoding_time_usages.extend(decoding_time_usage)
+                end=time.time()
+                all_time_usage.append(end-start)
+                generated_tokens.append(len(predict_ids))
             avg_prefill_time_usage = np.mean(prefill_time_usages)
             avg_decoding_time_usage = np.median(decoding_time_usages)
+            avg_all_time=np.mean(all_time_usage)
             prefill_time_stddev = np.std(prefill_time_usages)
             decoding_time_stddev = np.std(decoding_time_usages)
-            generation_throuput=np.sum(predict_ids)/avg_decoding_time_usage
-            print(f"Pred output[0]: {predict_texts[0]}")
+            
+            generation_throuput=np.sum(generated_tokens)/avg_decoding_time_usage
+            all_throughput=np.sum(generated_tokens)/(avg_all_time)
             print(f"Prefill time usage: avg {avg_prefill_time_usage}, stddev {prefill_time_stddev}")
             print(f"Decoding time usage: avg {avg_decoding_time_usage}, stddev {decoding_time_stddev}")
             print(f"generation throughput is {generation_throuput}")
+            print(f"all throughput is {all_throughput}")
             # print(f"Prefill time usages: {prefill_time_usages}")
             # print(f"Decoding time usages: {decoding_time_usages}")
             if store_into_db:

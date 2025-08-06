@@ -430,12 +430,13 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                         self.scheduler.running_queue.append(request)  
                     elif not request.is_finished:
                         # When needs migration,push the request into the bridge queue if it is not finished
+                        self.block_manager.allocate_blocks(request) # since a new token generated,it is necessary to check whether block number is enough
                         migrating_req = MigratingRequest(
                             request,
                             self.block_manager.get_block_table(request.request_id),
                             self.parallel_config,
                         )
-                        
+
                         self.scheduler.add_unaccepted_reqeust(request)
                         self.bridge_queue.put_nowait(migrating_req) # This won't panic because the queue is unbounded   
                     else:

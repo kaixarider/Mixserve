@@ -17,16 +17,16 @@ example_testing_params = [
         worker_param = WorkerParam(
             model_dir=model_dir,
             model_name=model_dir.rsplit('/', 1)[-1].replace('-', '_') ,
-            tp_world_size = 1,
+            tp_world_size = 2,
             max_req_num = 1024,
             max_seq_len = 2048,
             use_dummy_weights = True
         ),
         input_params = [
             InputParam(
-                batch_size = 2,
-                input_len = 10,
-                output_len = 4,
+                batch_size = 10,
+                input_len = 6,
+                output_len = 16,
             )
         ]
     )
@@ -51,8 +51,8 @@ def get_profiling_params() -> list[TestParamGroup]:
                 )
                 for (batch_size, input_len) in [
                     (batch_size, input_len)
-                    for batch_size in [8,16,32,64,128,192]
-                    for input_len in [4, 8, 16, 32, 48, 64, 96, 128, 192, 256, 284, 512, 768, 1024, 1536, 2048,3072]
+                    for batch_size in [8,16,32,64,96]
+                    for input_len in [4, 8, 16, 32, 48, 64, 96, 128, 192, 256, 284, 512, 768, 1024, 1536]
                     if batch_size * ((input_len+15)//16*16) <= num_tokens_limit
                 ]
             ]
@@ -75,6 +75,7 @@ def get_testing_models(testparams:TestParamGroup|list[TestParamGroup])->list[str
 def run_distserve(test_params: list[TestParamGroup],testing_models:list[str], **kwargs):
     import ray
     from sut.sut_distserve import distserveSUT
+    
     ray.init(ignore_reinit_error=True)
     run_test_params(distserveSUT,'db-identical-req-distserve.sqlite',testing_models,test_params,**kwargs)
 

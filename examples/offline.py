@@ -28,11 +28,11 @@ async def main():
         tokenizer=None
     ),disagg_parallel_config=DisaggParallelConfig(
         context=ParallelConfig(
-            tensor_parallel_size=1,
+            tensor_parallel_size=4,
             pipeline_parallel_size=1
         ),
         decoding=ParallelConfig(
-            tensor_parallel_size=1,
+            tensor_parallel_size=4,
             pipeline_parallel_size=1
         )
     ),cache_config=CacheConfig(

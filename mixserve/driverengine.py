@@ -148,8 +148,8 @@ class DriverEngine:
         prompts: Optional[Union[List[str], str]] = None,
         prompt_token_ids: Optional[List[List[int]]] = None,
         sampling_params: Optional[Union[SamplingParams, List[SamplingParams]]] = None,
-        TTFT_SLO:Optional[float]=None,
-        TPOT_SLO:Optional[float]=None,
+        TTFT_SLO:Optional[list[float]|float]=None,
+        TPOT_SLO:Optional[list[float]|float]=None,
         use_tqdm: bool = True
     ) -> List[List[StepOutput]]:
         
@@ -186,10 +186,19 @@ class DriverEngine:
             self.request_counter,
             self.engine.tokenizer
             )
+            if isinstance(TTFT_SLO,float):
+                TTFT_SLO_req=TTFT_SLO
+            elif isinstance(TTFT_SLO,list):
+                TTFT_SLO_req=TTFT_SLO[req_index]
+            
+            if isinstance(TPOT_SLO,float):
+                TPOT_SLO_req=TPOT_SLO
+            elif isinstance(TPOT_SLO,list):
+                TPOT_SLO_req=TPOT_SLO[req_index]
             self.prompts[req.request_id]=Prompt_struct(len(req.prompt_token_ids),
                                                        output_length=sampling_params[req_index].max_tokens,
-                                                        TTFT_SLO=0.4 if TTFT_SLO is None else TTFT_SLO,
-                                                        TPOT_SLO=0.04 if TPOT_SLO is None else TPOT_SLO,
+                                                        TTFT_SLO=0.4 if TTFT_SLO is None else TTFT_SLO_req,
+                                                        TPOT_SLO=0.04 if TPOT_SLO is None else TPOT_SLO_req,
                                                         current_length=0)
  
  
@@ -203,8 +212,16 @@ class DriverEngine:
             requests=[]
             for req in running_queue_on_decoding_engine:
                 requests.append(self.prompts.get(req.request_id))
+            '''
             if len(requests)!=0:
                 TPOT_on_engine=self.tpot_predictor.predict_TPOT(self.decode_instance,requests)
+            else:
+                TPOT_on_engine=1
+            '''
+            if len(requests)!=0:
+                TPOT_on_engine=self.tpot_predictor.predict_TPOT(self.decode_instance,requests)
+                if TPOT_on_engine<0.02:
+                    TPOT_on_engine=0.02
             else:
                 TPOT_on_engine=1
             SLO_information=self.prompts[req.request_id]

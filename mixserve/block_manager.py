@@ -112,7 +112,6 @@ class BlockManager:
             request.get_input_len()
             + request.get_output_len()
             + self.cache_config.block_size
-            - 1
         ) // self.cache_config.block_size if not request.is_context_stage() else (request.prefill_token_this_iteration+request.computed_tokens+ self.cache_config.block_size- 1)//self.cache_config.block_size
 
     def get_num_append_blocks_needed(self, request: Request) -> int:

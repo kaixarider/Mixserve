@@ -3,6 +3,7 @@ import vllm
 import ray
 import os
 os.environ["VLLM_USE_V1"] = "0"
+os.environ["VLLM_DISABLE_CUDA_GRAPH"] = "1"
 import sys
 sys.path.append("..")	# Add the parent directory to the system path so that we can import structs.py
 from structs import *
@@ -30,7 +31,8 @@ class VLLMSUT(SystemUnderTest):
             gpu_memory_utilization=0.95,
             block_size = 16,
             max_num_batched_tokens = max(max_num_tokens+1, 4096),   # NOTE. vLLM will warn us if max_num_batched_tokens is smaller than the model's context length
-            load_format = "auto" if not worker_param.use_dummy_weights else "dummy"
+            load_format = "auto" if not worker_param.use_dummy_weights else "dummy",
+            enforce_eager=True
         )
 
     def inference(

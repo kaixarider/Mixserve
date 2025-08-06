@@ -725,7 +725,7 @@ class Profiler:
     
     async def profile(self):
         sampling_params = SamplingParams(
-            temperature=0.8, top_p=0.95, max_tokens=2, stop=["\n"],ignore_eos=True
+            temperature=0.8, top_p=0.95, max_tokens=50, stop=["\n"],ignore_eos=True
         )
 
         # Create an LLM for offline inference.
@@ -739,9 +739,9 @@ class Profiler:
         )
         await llm.initialize()
         batch_sizes = [1,2,4,8,16,32,48]
-        input_lens  = [64, 128, 256, 384, 512]
+        input_lens  = [64, 128, 256, 384, 512,1024]
 
-        total_iters = len(batch_sizes) * len(input_lens)      # 72
+        total_iters = len(batch_sizes) * len(input_lens)      # 42
         try:
             with tqdm(total=total_iters, desc="Profiling") as pbar:
                 for bs, in_len in itertools.product(batch_sizes, input_lens):

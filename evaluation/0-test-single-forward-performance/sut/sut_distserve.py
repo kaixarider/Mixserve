@@ -90,8 +90,8 @@ class distserveSUT(SystemUnderTest):
         worker_param: WorkerParam,
         input_params: list[InputParam]
     ):
+        worker_param.tp_world_size=worker_param.tp_world_size//2
         self.worker_param = worker_param
-        
         self.model_config = ModelConfig(
             model = worker_param.model_dir,
             tokenizer = worker_param.model_dir,

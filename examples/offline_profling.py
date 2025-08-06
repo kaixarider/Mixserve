@@ -1,5 +1,21 @@
 import argparse
-from mixserve import OfflineProfileLLM, SamplingParams
+import glob
+import os
+from importlib.resources import files
+import sqlite3
+from typing import Optional,Dict,Any
+import numpy as np
+import pandas as pd
+import matplotlib as plt
+import copy
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import r2_score
+from sklearn.preprocessing import PolynomialFeatures
+from abc import abstractmethod,ABC
+import asyncio
+
+from mixserve import SamplingParams
+from mixserve.profiler import Profiler
 from mixserve.config import (
     ModelConfig,
     DisaggParallelConfig,
@@ -9,54 +25,48 @@ from mixserve.config import (
     DecodingStageSchedConfig
 )
 
+
 parser = argparse.ArgumentParser()
-parser.add_argument('--model', type=str, help='The model to use', default='/home/wsy/workspace/llm/model/Llama-2-7b-hf')
+parser.add_argument('--model', type=str, help='The model to use', default='/data0/model/Qwen3-8B/Qwen3_8B-bin/')
 args = parser.parse_args()
 
-# Sample prompts.
-prompts = [
-    "Life blooms like a flower. Far away or by the road. Waiting",
-    "A quick brown fox",
-    "Artificial intelligence is",
-    "To be or not to be,",
-    "one two three four"
-]
-
-# Create a sampling params object.
-sampling_params = SamplingParams(
-    temperature=0.8, top_p=0.95, max_tokens=64, stop=["\n"]
-)
-
-llm = OfflineProfileLLM(
-    model_config=ModelConfig(
-        model=args.model,
-        tokenizer=None
-    ),
-    parallel_config=ParallelConfig(
-            tensor_parallel_size=1,
-            pipeline_parallel_size=1
+package_root = files('mixserve')
+db_path=os.path.join(package_root,'benchdb')
+file = glob.glob(os.path.join(db_path, "*"))
+for f in file:
+    if os.path.isfile(f):
+        os.remove(f)
+profiler= Profiler(
+                model_config=ModelConfig(
+                model=args.model,
+                tokenizer=None
+            ),
+            dis_para_config=DisaggParallelConfig(
+                context=ParallelConfig(
+                    tensor_parallel_size=4,
+                    pipeline_parallel_size=1
+                ),decoding=ParallelConfig(
+                tensor_parallel_size=4,
+                pipeline_parallel_size=1
+            )
         ),
-    cache_config=CacheConfig(
-        block_size=16,
-        max_num_blocks_per_req=1024,
-        gpu_memory_utilization=0.9,
-        cpu_swap_space=1.0
-    ),
-    context_sched_config=ContextStageSchedConfig(
-        policy="fcfs",
-        max_batch_size=4,
-        max_tokens_per_batch=16384
-    )
-)
+            cache_config=CacheConfig(
+                block_size=16,
+                max_num_blocks_per_req=256,
+                gpu_memory_utilization=0.9,
+                cpu_swap_space=1.0
+            ),
+            profile_config=ContextStageSchedConfig(
+                policy="fcfs",
+                max_batch_size=64,
+                max_tokens_per_batch=16384
+            ),
+                decode_profile_config=DecodingStageSchedConfig(
+                policy="fcfs",
+                max_batch_size=64,
+                max_tokens_per_batch=16384
+            )
+            
+            )
 
-# Generate texts from the prompts. The output is a list of Request objects
-# that contain the prompt, generated text, and other information.
-outputs = llm.generate(prompts=prompts, sampling_params=sampling_params)
-
-# Print the outputs.
-for prompt, step_outputs in zip(prompts, outputs):
-    # new_token_ids = [step_output.new_token_id for step_output in step_outputs]
-    # output_text = llm.tokenizer.decode(new_token_ids)
-    print(
-        f"Prompt: {prompt!r}, Generated text: {' '.join([step_output.new_token for step_output in step_outputs])} ({len(step_outputs)} tokens generated)."
-    )
+asyncio.run(profiler.profile())

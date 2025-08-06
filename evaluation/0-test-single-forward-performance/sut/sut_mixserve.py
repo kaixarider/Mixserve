@@ -41,11 +41,11 @@ class mixserveSUT(SystemUnderTest):
         tokenizer=None
          ),disagg_parallel_config=DisaggParallelConfig(
         context=ParallelConfig(
-            tensor_parallel_size=worker_param.tp_world_size,
+            tensor_parallel_size=worker_param.tp_world_size//2,
             pipeline_parallel_size=1
         ),
         decoding=ParallelConfig(
-            tensor_parallel_size=worker_param.tp_world_size,
+            tensor_parallel_size=worker_param.tp_world_size//2,
             pipeline_parallel_size=1
         )
     ),cache_config=CacheConfig(
@@ -55,11 +55,11 @@ class mixserveSUT(SystemUnderTest):
         cpu_swap_space=1.0
     ),context_sched_config=ContextStageSchedConfig(
         policy="fcfs",
-        max_batch_size=4,
+        max_batch_size=160,
         max_tokens_per_batch=16384
     ),decoding_sched_config=DecodingStageSchedConfig(
         policy="fcfs",
-        max_batch_size=4,
+        max_batch_size=160,
         max_tokens_per_batch=16384
     ),
     profile_first=False)
@@ -106,26 +106,30 @@ class mixserveSUT(SystemUnderTest):
         input_ids = get_input_ids(self.worker_param.model_dir, input_param.input_len*input_param.batch_size)
         prompt_token_ids = input_ids.view(input_param.batch_size, input_param.input_len).tolist()
         sampling_params = SamplingParams(
-        temperature=0.8, top_p=0.95, max_tokens=input_param.output_len, stop=["\n"]
+        temperature=0.8, top_p=0.95, max_tokens=input_param.output_len, ignore_eos=True
         )
-        
+        bs=input_param.batch_size
+        TPOT_SLO=[0.04 if i<bs/2 else 0.12 for i in range(bs)]
         outputs = asyncio.run( self.engine.generate(
         prompt_token_ids=prompt_token_ids,
-        sampling_params=sampling_params
+        sampling_params=sampling_params,
+        TPOT_SLO=TPOT_SLO
         ))
        
+        prefill_time=0
+        decode_time=[]
         if prompt_token_ids is not None and outputs is not None:
             predict_ids = []
             predict_texts = []
             
-            for prompt, step_outputs in zip(prompt_token_ids, outputs):
+            for  step_outputs in outputs:
                 ids = [step_output.new_token_id for step_output in step_outputs]
                 texts = [step_output.new_token for step_output in step_outputs]
-                
+                prefill_time=np.sum(step_outputs[0].prefill_time)
+                decode_time=[step_output.decode_time for step_output in step_outputs]
                 predict_ids.append(ids)
                 predict_texts.append(texts)
 
-        prefill_time=0
-        decode_time=0
+        
         return input_ids, predict_ids, predict_texts,prefill_time,decode_time
     
