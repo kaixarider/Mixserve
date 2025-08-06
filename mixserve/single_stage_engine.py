@@ -430,7 +430,7 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                         self.scheduler.running_queue.append(request)  
                     elif not request.is_finished:
                         # When needs migration,push the request into the bridge queue if it is not finished
-                        self.block_manager.allocate_blocks(request) # since a new token generated,it is necessary to check whether block number is enough
+                        self.block_manager.allocate_blocks(request) # since a new token generated,it is necessary to check whether blocks
                         migrating_req = MigratingRequest(
                             request,
                             self.block_manager.get_block_table(request.request_id),
