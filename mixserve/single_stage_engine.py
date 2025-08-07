@@ -402,8 +402,6 @@ class ContextStageLLMEngine(SingleStageLLMEngine):
                 ):
                     if len(request.generated_token_ids)==1 or len(request.generated_token_ids)==0:
                         step_output = StepOutput(request, new_token, new_token_id,prefill_time=request.duration*1000,decode_time=0)
-                    else:
-                        step_output = StepOutput(request, new_token, new_token_id,prefill_time=0,decode_time=request.duration)
                     if request.get_uncomputed_len()==0:
                         self.engine_on_new_lifetime_event_callback(
                             request.request_id,

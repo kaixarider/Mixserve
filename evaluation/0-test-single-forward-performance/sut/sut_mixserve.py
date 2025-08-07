@@ -50,7 +50,7 @@ class mixserveSUT(SystemUnderTest):
         )
     ),cache_config=CacheConfig(
         block_size=16,
-        max_num_blocks_per_req=256,
+        max_num_blocks_per_req=128,
         gpu_memory_utilization=0.9,
         cpu_swap_space=1.0
     ),context_sched_config=ContextStageSchedConfig(

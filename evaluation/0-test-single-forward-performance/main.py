@@ -47,7 +47,7 @@ def get_profiling_params() -> list[TestParamGroup]:
                 InputParam(
                     batch_size = batch_size,
                     input_len = input_len,
-                    output_len = 5
+                    output_len = 50
                 )
                 for (batch_size, input_len) in [
                     (batch_size, input_len)
@@ -75,7 +75,8 @@ def get_testing_models(testparams:TestParamGroup|list[TestParamGroup])->list[str
 def run_distserve(test_params: list[TestParamGroup],testing_models:list[str], **kwargs):
     import ray
     from sut.sut_distserve import distserveSUT
-    
+    for testparam in test_params:
+        testparam.worker_param.model_dir+="/Qwen3_8B-bin/"
     ray.init(ignore_reinit_error=True)
     run_test_params(distserveSUT,'db-identical-req-distserve.sqlite',testing_models,test_params,**kwargs)
 

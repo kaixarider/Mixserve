@@ -153,7 +153,8 @@ class AsyncDriverLLM:
             len(req.prompt_token_ids),
             output_length=sampling_params.max_tokens,
             TTFT_SLO=TTFT_SLO or 0.4,
-            TPOT_SLO=TPOT_SLO or 0.04
+            TPOT_SLO=TPOT_SLO or 0.04,
+            current_length=0
         )
         waiting_queue_on_context_engine=self.driver.engine.context_engine.scheduler.waiting_queue
         running_queue_on_decoding_engine=self.driver.engine.decoding_engine.scheduler.waiting_queue
@@ -171,7 +172,6 @@ class AsyncDriverLLM:
             TPOT_on_engine=0.05
         SLO_information=self.driver.prompts[req.request_id]
         req.local_token=SLO_information.calculate_local_length(TTFT_on_prefill,TPOT_on_engine)
-        print(f"the local token of req {req.request_id} is {req.local_token}")
         async for step_output in self.driver.engine.generate(
             req
         ):

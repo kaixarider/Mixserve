@@ -48,7 +48,7 @@ async def main():
         policy="fcfs",
         max_batch_size=64,
         max_tokens_per_batch=16384
-    ),profile_first=False)
+    ),profile_first=True)
     await llm.async_init()  
     
     outputs = await llm.generate(

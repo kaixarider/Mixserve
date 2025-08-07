@@ -335,7 +335,7 @@ class BatchedRequests:
     '''
     def __init__(
         self,
-        requests: Optional[List[Request]] = None,
+        requests: Optional[List[Request]] = None
     ) -> None:
         if requests is None:
             self.requests = []

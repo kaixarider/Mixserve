@@ -3,7 +3,6 @@ import vllm
 import ray
 import os
 os.environ["VLLM_USE_V1"] = "0"
-os.environ["VLLM_DISABLE_CUDA_GRAPH"] = "1"
 import sys
 sys.path.append("..")	# Add the parent directory to the system path so that we can import structs.py
 from structs import *

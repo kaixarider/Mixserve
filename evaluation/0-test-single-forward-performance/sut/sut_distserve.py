@@ -59,6 +59,7 @@ class Worker:
             self.cache_config.block_size,
             self.model_config.get_head_size(),
         )
+     
         print(f"Number of blocks: {num_gpu_blocks}")
         print(f"Estimated kv cache size: {2*kv_cache_shape[0]*kv_cache_shape[1]*kv_cache_shape[2]*kv_cache_shape[3]*kv_cache_shape[4]*2/GB:.2f} GB")
         self.k_cache = torch.empty(
@@ -101,7 +102,7 @@ class distserveSUT(SystemUnderTest):
         self.cache_config = CacheConfig(
             block_size = BLOCK_SIZE,
             max_num_blocks_per_req = 2048 // BLOCK_SIZE + 2,
-            gpu_memory_utilization = 0.92
+            gpu_memory_utilization = 0.85
         )
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_config.tokenizer)
         
@@ -140,8 +141,9 @@ class distserveSUT(SystemUnderTest):
         
         print("Initializing kv cache...")
         block_needed = 0
+        
         for input_param in input_params:
-            cur_block_needed = input_param.batch_size * ((input_param.input_len+input_param.output_len-1+BLOCK_SIZE-1)//BLOCK_SIZE)
+            cur_block_needed = input_param.batch_size * (2048 // BLOCK_SIZE + 2)
             block_needed = max(block_needed, cur_block_needed)
         ray.get([worker.init_kvcache.remote(block_needed) for worker in self.workers])
         # self.workers[0].init_kvcache(block_needed)
@@ -183,7 +185,7 @@ class distserveSUT(SystemUnderTest):
         prefill_time_usage = (prefill_end_time - prefill_start_time)*1000
         for i in range(input_param.batch_size):
             predict_ids[i].append(last_turn_output_ids[i])
-        
+
         # Decoding phase
         decoding_time_usages = []
         for step in range(input_param.output_len-1):

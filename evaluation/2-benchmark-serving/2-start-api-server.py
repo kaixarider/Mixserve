@@ -13,9 +13,11 @@ MODEL_TO_PARALLEL_PARAMS = {
     "/data0/model/Qwen3-8B/": {
         "vllm": (4,2),
         "sglang": (4,2),
+        "semi-pd":(4,2)
+    },
+    '/data0/model/Qwen3-8B/Qwen3_8B-bin/':{
         "distserve": (4, 1, 4, 1),
         "mixserve":(4,1,4,1),
-        "semi-pd":(4,2)
     }
 }
 
@@ -42,6 +44,7 @@ python -u -m vllm.entrypoints.api_server \\
     --gpu-memory-utilization 0.95 \\
     --max-num-batched-tokens 16384 \\
     --max-num-seqs 1024 \\
+    --enforce_eager\\
         """
     
 
@@ -107,7 +110,7 @@ python -m distserve.api_server.distserve_api_server \\
             python -m sglang.launch_server \
         --model-path {args.model} \
         --host 0.0.0.0 --port {port} --trust-remote-code  --disable-radix-cache \
-        --enable-semi-pd  --mem-fraction-static 0.85 --tp {tp_world_size} --pp-size {pp_world_size}
+        --enable-semi-pd  --mem-fraction-static 0.85 --tp {tp_world_size} --pp-size {pp_world_size} --disable-cuda-graph
     """
     elif args.backend =="sglang":
         tp_world_size,pp_world_size = MODEL_TO_PARALLEL_PARAMS[args.model]["sglang"]
@@ -115,7 +118,7 @@ python -m distserve.api_server.distserve_api_server \\
             python -m sglang.launch_server \
         --model-path {args.model} \
         --host 0.0.0.0 --port {port} --trust-remote-code  --disable-radix-cache \
-        --mem-fraction-static 0.85 --tp {tp_world_size} --pp-size {pp_world_size}
+        --mem-fraction-static 0.85 --tp {tp_world_size} --pp-size {pp_world_size} --disable-cuda-graph
         
         """
     
