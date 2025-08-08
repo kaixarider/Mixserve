@@ -63,18 +63,18 @@ def run_test_params(
                 start=time.time()
                 input_ids, predict_ids, predict_texts, prefill_time_usage, decoding_time_usage = sut.inference(input_param)
                 prefill_time_usages.append(prefill_time_usage)
-                decoding_time_usages.extend(decoding_time_usage)
+                decoding_time_usages.append(np.sum(decoding_time_usage))
                 end=time.time()
                 all_time_usage.append(end-start)
-                generated_tokens.append(len(predict_ids))
+                generated_tokens.append(sum(len(sublist) for sublist in predict_ids))
             avg_prefill_time_usage = np.mean(prefill_time_usages)
-            avg_decoding_time_usage = np.median(decoding_time_usages)
-            avg_all_time=np.mean(all_time_usage)
+            avg_decoding_time_usage = np.mean(decoding_time_usages)
             prefill_time_stddev = np.std(prefill_time_usages)
             decoding_time_stddev = np.std(decoding_time_usages)
+            all_time_usage=np.mean(all_time_usage)
             
-            generation_throuput=np.sum(generated_tokens)/avg_decoding_time_usage
-            all_throughput=np.sum(generated_tokens)/(avg_all_time)
+            generation_throuput=np.mean(generated_tokens)/avg_decoding_time_usage
+            all_throughput=np.sum(generated_tokens)/all_time_usage
             print(f"Prefill time usage: avg {avg_prefill_time_usage}, stddev {prefill_time_stddev}")
             print(f"Decoding time usage: avg {avg_decoding_time_usage}, stddev {decoding_time_stddev}")
             print(f"generation throughput is {generation_throuput}")

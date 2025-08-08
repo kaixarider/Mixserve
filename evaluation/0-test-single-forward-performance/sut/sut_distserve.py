@@ -59,7 +59,7 @@ class Worker:
             self.cache_config.block_size,
             self.model_config.get_head_size(),
         )
-     
+        print(f"kv cache shape: {kv_cache_shape}")
         print(f"Number of blocks: {num_gpu_blocks}")
         print(f"Estimated kv cache size: {2*kv_cache_shape[0]*kv_cache_shape[1]*kv_cache_shape[2]*kv_cache_shape[3]*kv_cache_shape[4]*2/GB:.2f} GB")
         self.k_cache = torch.empty(
@@ -146,79 +146,88 @@ class distserveSUT(SystemUnderTest):
             cur_block_needed = input_param.batch_size * (2048 // BLOCK_SIZE + 2)
             block_needed = max(block_needed, cur_block_needed)
         ray.get([worker.init_kvcache.remote(block_needed) for worker in self.workers])
-        # self.workers[0].init_kvcache(block_needed)
 
     def inference(
         self,
         input_param: InputParam
     ) -> tuple[torch.Tensor, torch.Tensor, list[str], float, list[float]]:
-        input_ids = get_input_ids(self.worker_param.model_dir, input_param.input_len*input_param.batch_size)
+        input_ids = get_input_ids(self.worker_param.model_dir, input_param.input_len * input_param.batch_size)
         prompt_token_ids = input_ids.view(input_param.batch_size, input_param.input_len).tolist()
-        
-        block_needed_for_one_req = (input_param.input_len+input_param.output_len-1+BLOCK_SIZE-1)//BLOCK_SIZE
+
+        block_needed_for_one_req = (input_param.input_len + input_param.output_len - 1 + BLOCK_SIZE - 1) // BLOCK_SIZE
         block_table = [
-            list(range(block_needed_for_one_req*i, block_needed_for_one_req*(i+1)))
+            list(range(block_needed_for_one_req * i, block_needed_for_one_req * (i + 1)))
             for i in range(input_param.batch_size)
         ]
-        
-        predict_ids = [
-            []
-            for _ in range(input_param.batch_size)
+
+        num_workers = len(self.workers)
+        batch_per_worker = input_param.batch_size // num_workers
+
+        # Per-worker prompt
+        worker_prompt_tokens = [
+            prompt_token_ids[i * batch_per_worker: (i + 1) * batch_per_worker]
+            for i in range(num_workers)
         ]
-        
+        worker_block_tables = [
+            block_table[i * batch_per_worker: (i + 1) * batch_per_worker]
+            for i in range(num_workers)
+        ]
+        worker_first_token_indexes = [
+            [0] * batch_per_worker
+            for _ in range(num_workers)
+        ]
+
         # Prefill phase
         prefill_start_time = time.perf_counter()
-        last_turn_output_ids = ray.get([
-            worker.step.remote(
-                prompt_token_ids,
-                [0 for _ in range(input_param.batch_size)],
-                block_table
-            )
-            for worker in self.workers
-        ])[0]
-        # last_turn_output_ids = self.workers[0].step(
-        #     prompt_token_ids,
-        #     [0 for _ in range(input_param.batch_size)],
-        #     block_table
-        # )
+        worker_outputs = ray.get([
+            worker.step.remote(worker_prompt_tokens[i], worker_first_token_indexes[i], worker_block_tables[i])
+            for i, worker in enumerate(self.workers)
+        ])
         prefill_end_time = time.perf_counter()
-        prefill_time_usage = (prefill_end_time - prefill_start_time)*1000
-        for i in range(input_param.batch_size):
-            predict_ids[i].append(last_turn_output_ids[i])
+        prefill_time_usage = (prefill_end_time - prefill_start_time) * 1000
+
+        # 保存每个 worker 的预测 token 和当前输出
+        worker_predict_ids = [[] for _ in range(num_workers)]
+        worker_last_turn_output_ids = worker_outputs  # List[List[int]]
+
+        for i in range(num_workers):
+            for token in worker_last_turn_output_ids[i]:
+                worker_predict_ids[i].append([token])
 
         # Decoding phase
         decoding_time_usages = []
-        for step in range(input_param.output_len-1):
+        for step in range(input_param.output_len - 1):
             decoding_start_time = time.perf_counter()
-            last_turn_output_ids = ray.get([
-                worker.step.remote(
-                    [
-                        [x]
-                        for x in last_turn_output_ids
-                    ],
-                    [input_param.input_len+step for _ in range(input_param.batch_size)],
-                    block_table
-                )
-                for worker in self.workers
-            ])[0]
-            # last_turn_output_ids = self.workers[0].step(
-            #     [
-            #         [x]
-            #         for x in last_turn_output_ids
-            #     ],
-            #     [input_param.input_len+step for _ in range(input_param.batch_size)],
-            #     block_table
-            # )
+
+            worker_inputs = [
+                [[x] for x in worker_last_turn_output_ids[i]]
+                for i in range(num_workers)
+            ]
+            worker_first_token_indexes = [
+                [input_param.input_len + step] * batch_per_worker
+                for _ in range(num_workers)
+            ]
+
+            worker_last_turn_output_ids = ray.get([
+                worker.step.remote(worker_inputs[i], worker_first_token_indexes[i], worker_block_tables[i])
+                for i, worker in enumerate(self.workers)
+            ])
+
+            for i in range(num_workers):
+                for j, token in enumerate(worker_last_turn_output_ids[i]):
+                    worker_predict_ids[i][j].append(token)
+
             decoding_end_time = time.perf_counter()
-            decoding_time_usages.append((decoding_end_time - decoding_start_time)*1000)
-            for i in range(input_param.batch_size):
-                predict_ids[i].append(last_turn_output_ids[i])
-        
+            decoding_time_usages.append((decoding_end_time - decoding_start_time) * 1000)
+
+        # 将所有 worker 的结果拼接回完整的 batch
+        predict_ids = []
+        for ids in worker_predict_ids:
+            predict_ids.extend(ids)
+
         predict_texts = [
             self.tokenizer.decode(predict_id, skip_special_tokens=True)
             for predict_id in predict_ids
         ]
-        
+
         return input_ids, predict_ids, predict_texts, prefill_time_usage, decoding_time_usages
-    
-    

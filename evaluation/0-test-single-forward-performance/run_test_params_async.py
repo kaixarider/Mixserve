@@ -65,17 +65,17 @@ async def run_test_params_async(
                 start=time.time()
                 input_ids, predict_ids, predict_texts, prefill_time_usage, decoding_time_usage = await sut.async_inference(input_param)
                 prefill_time_usages.append(prefill_time_usage)
-                decoding_time_usages.extend(decoding_time_usage)
-                generated_ids_length.append(len(predict_ids))
+                decoding_time_usages.append(np.sum(decoding_time_usage))
+                generated_ids_length.append(sum(len(sublist) for sublist in predict_ids))
                 end=time.time()
                 all_duration.append(end-start)
             avg_prefill_time_usage = np.mean(prefill_time_usages)
-            avg_decoding_time_usage = np.median(decoding_time_usages)
+            avg_decoding_time_usage = np.mean(decoding_time_usages)
             prefill_time_stddev = np.std(prefill_time_usages)
             decoding_time_stddev = np.std(decoding_time_usages)
             all_time_usage=np.mean(all_duration)
             
-            generation_throuput=np.sum(generated_ids_length)/avg_decoding_time_usage
+            generation_throuput=np.mean(generated_ids_length)/avg_decoding_time_usage
             all_throughput=np.sum(generated_ids_length)/all_time_usage
             print(f"Prefill time usage: avg {avg_prefill_time_usage}, stddev {prefill_time_stddev}")
             print(f"Decoding time usage: avg {avg_decoding_time_usage}, stddev {decoding_time_stddev}")
