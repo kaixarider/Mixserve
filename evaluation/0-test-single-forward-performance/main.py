@@ -11,7 +11,7 @@ import numpy as np
 from structs import *
 from run_test_params import run_test_params
 from run_test_params_async import run_test_params_async
-model_dir="/data0/model/Qwen3-8B"
+model_dir="/data0/model/Llama-3-8B-Instruct"
 example_testing_params = [
     TestParamGroup(
         worker_param = WorkerParam(
@@ -51,7 +51,7 @@ def get_profiling_params() -> list[TestParamGroup]:
                 )
                 for (batch_size, input_len) in [
                     (batch_size, input_len)
-                    for batch_size in [8,16,32,64,96]
+                    for batch_size in [4,16,32,64,128,160]
                     for input_len in [4, 16,64,256, 512, 768, 1024, 1536]
                     if batch_size * ((input_len+15)//16*16) <= num_tokens_limit
                 ]
@@ -76,9 +76,9 @@ def run_distserve(test_params: list[TestParamGroup],testing_models:list[str], **
     import ray
     from sut.sut_distserve import distserveSUT
     for testparam in test_params:
-        testparam.worker_param.model_dir+="/Qwen3_8B-bin/"
+        testparam.worker_param.model_dir+="/Llama3-8B-bin/"
     ray.init(ignore_reinit_error=True)
-    run_test_params(distserveSUT,'db-identical-req-distserve.sqlite',testing_models,test_params,**kwargs)
+    asyncio.run(run_test_params_async(distserveSUT,'db-identical-req-distserve.sqlite',testing_models,test_params,**kwargs))
 
 def run_vllm(test_params: list[TestParamGroup],testing_models, **kwargs):
     import ray
@@ -90,7 +90,7 @@ def run_mixserve(test_params: list[TestParamGroup],testing_models:list[str], **k
     import ray
     from sut.sut_mixserve import mixserveSUT
     for testparam in test_params:
-        testparam.worker_param.model_dir+="/Qwen3_8B-bin/"
+        testparam.worker_param.model_dir+="/Llama3-8B-bin/"
     ray.init(ignore_reinit_error=True)
     asyncio.run(run_test_params_async(mixserveSUT,'db-identical-req-mixserve.sqlite',testing_models,test_params,**kwargs))
 

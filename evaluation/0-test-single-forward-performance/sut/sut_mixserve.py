@@ -74,13 +74,16 @@ class mixserveSUT(SystemUnderTest):
     ) -> tuple[torch.Tensor, Optional[torch.Tensor], list[str], float, list[float]]:
         input_ids = get_input_ids(self.worker_param.model_dir, input_param.input_len*input_param.batch_size)
         prompt_token_ids = input_ids.view(input_param.batch_size, input_param.input_len).tolist()
+        bs=input_param.batch_size
+        TPOT_SLO=[0.04 if i<bs/2 else 0.12 for i in range(bs)]
         sampling_params = SamplingParams(
         temperature=0.8, top_p=0.95, max_tokens=input_param.output_len, ignore_eos=True
         )
         
         outputs=  await self.engine.generate(
         prompt_token_ids=prompt_token_ids,
-        sampling_params=sampling_params
+        sampling_params=sampling_params,
+        TPOT_SLO=TPOT_SLO
         )
         prefill_time=0
         decode_time=[]
@@ -95,7 +98,6 @@ class mixserveSUT(SystemUnderTest):
                 decode_time=[step_output.decode_time for step_output in step_outputs]
                 predict_ids.append(ids)
                 predict_texts.append(texts)
-
         
         return input_ids, predict_ids, predict_texts,prefill_time,decode_time
     

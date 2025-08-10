@@ -54,6 +54,7 @@ async def run_test_params_async(
             print(f"Warming up")
             for _ in range(warmup_rounds):
                 await sut.async_inference(input_param)
+                print("finish one turn of warm")
 
             # Benchmark
             print(f"Running")

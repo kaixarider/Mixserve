@@ -278,7 +278,7 @@ class DriverEngine:
             except Exception as e:
                 logger.warning(f"decide_local_token failed: {e}")
                 traceback.print_exc()
-            await asyncio.sleep(0.05) 
+            await asyncio.sleep(0.2) 
 
 def add_engine_cli_args(parser: argparse.ArgumentParser):
     parser.add_argument("--model", type=str, required=True)
