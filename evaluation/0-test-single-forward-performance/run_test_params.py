@@ -17,6 +17,7 @@ def run_test_params(
     """
     Create a SUT, run it on a series of TestParamGroups, and store the results into a database
     """
+    print(testing_models)
     record_manager = Recorder(db_path,testing_models)
     total_num_params = sum([len(test_param_group.input_params) for test_param_group in testing_params])
     num_finished_params = 0

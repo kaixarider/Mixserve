@@ -56,11 +56,11 @@ class mixserveSUT(SystemUnderTest):
     ),context_sched_config=ContextStageSchedConfig(
         policy="fcfs",
         max_batch_size=160,
-        max_tokens_per_batch=16384
+        max_tokens_per_batch=160*128*16
     ),decoding_sched_config=DecodingStageSchedConfig(
         policy="fcfs",
         max_batch_size=160,
-        max_tokens_per_batch=16384
+        max_tokens_per_batch=160*128*16
     ),
     profile_first=False)
         

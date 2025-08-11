@@ -23,7 +23,8 @@ class sglangSUT(SystemUnderTest):
             tp_size=worker_param.tp_world_size,
             max_total_tokens=max_num_tokens,
             pp_size=1,
-            max_micro_batch_size=worker_param.max_req_num        
+            max_micro_batch_size=worker_param.max_req_num,
+            disable_cuda_graph=True
             )
 
     

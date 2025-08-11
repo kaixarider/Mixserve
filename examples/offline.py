@@ -43,11 +43,11 @@ async def main():
     ),context_sched_config=ContextStageSchedConfig(
         policy="fcfs",
         max_batch_size=64,
-        max_tokens_per_batch=16384
+        max_tokens_per_batch=2048*64,
     ),decoding_sched_config=DecodingStageSchedConfig(
         policy="fcfs",
         max_batch_size=64,
-        max_tokens_per_batch=16384
+        max_tokens_per_batch=2048*64
     ),profile_first=False)
     await llm.async_init()  
     
